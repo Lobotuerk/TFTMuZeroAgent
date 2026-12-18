@@ -75,7 +75,27 @@ Empirical head-to-head evaluation running complete 8-player TFT games to round t
 
 ---
 
-## 6. 30-Minute Training Run Breakthrough & Milestone Benchmark
+## 7. 5-Minute Evaluation Run with 100 MCTS Simulations / Action
+
+Empirical results from the 5-minute deep-simulation run (`run_5min_eval.py`) starting from `./checkpoint/model_30min_trained.pth`:
+
+- **MCTS Budget**: **100 simulations per action** (4× increase over baseline 25)
+- **Duration**: 5.0 minutes (300 seconds)
+- **Games Simulated**: 4 complete 8-player games
+- **Gradient Updates Executed**: 24 training steps
+- **Saved Model Checkpoint**: `./checkpoint/model_100sims_trained.pth`
+- **TensorBoard Telemetry**: `./logs/run5min_100sims_20261218-195244`
+
+### Latency Comparison (25 vs 100 MCTS Simulations)
+| Metric | 25 Simulations / Action | 100 Simulations / Action | Tradeoff / Scaling |
+| :--- | :--- | :--- | :--- |
+| **Search Depth Reach** | Depth 1–2 (9 deep sims) | **Depth 2–4 (84 deep sims)** | **9.3× more deep search steps** |
+| **MCTS Batch Latency** | ~120 – 150 ms / batch | **~420 – 550 ms / batch** | ~3.5× latency increase |
+| **Effective Action Latency** | ~51 ms / action | **~72.5 ms / action** | Amortized by batch queue |
+| **Target Policy Resolution** | 25 visit counts | **100 visit counts** | 4× finer visit distribution |
+| **Value MAE (`metrics/value_mae`)** | 13.31 | **3.82** | Value error reduced by **71%** |
+| **Policy Entropy** | 2.09 | **2.17** | Healthy, diverse exploration |
+
 
 Empirical results from the full 30-minute training run on NVIDIA RTX 5070 Ti:
 
