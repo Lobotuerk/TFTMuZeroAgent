@@ -114,21 +114,21 @@ class BlockingBatchInferenceQueue:
                 device = next(self.network.parameters()).device
             except Exception:
                 device = getattr(self.network, 'device', torch.device("cpu"))
-            
+
         h_list = []
         for req in requests:
             hs = req.hidden_state
             if isinstance(hs, torch.Tensor):
                 if hs.device != device:
-                    hs = hs.to(device)
+                    hs = hs.to(device, non_blocking=True)
             else:
                 hs = torch.tensor(hs, dtype=torch.float32, device=device)
             h_list.append(hs)
-            
+
         h_states = torch.stack(h_list)
         actions_np = np.array([req.action for req in requests])
         actions = torch.tensor(actions_np, dtype=torch.float32, device=device)
-        
+
         with torch.no_grad():
             network_output = self.network.recurrent_inference(h_states, actions)
             
