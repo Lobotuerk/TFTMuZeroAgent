@@ -154,6 +154,16 @@ class MuZeroNetwork(AbstractNetwork):
             self.full_support_size
         ).to(_get_device())
 
+    def compile_model(self, mode: str = "reduce-overhead"):
+        """Compile internal prediction and dynamics networks with torch.compile for kernel fusion."""
+        if hasattr(torch, "compile") and torch.cuda.is_available():
+            try:
+                self.prediction_network = torch.compile(self.prediction_network, mode=mode)
+                self.dynamics_network = torch.compile(self.dynamics_network, mode=mode)
+            except Exception as e:
+                pass
+        return self
+
     def prediction(self, encoded_state):
         policy_logits, value = self.prediction_network(encoded_state)
         return policy_logits, value

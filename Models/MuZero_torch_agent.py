@@ -69,8 +69,13 @@ class MuZeroAgent(BaseAgent):
             schema = get_observation_schema("current_player")
             self.obs_size = schema.total_size
         
-        # Set simulations from config if not provided
-        self.simulations = simulations if simulations is not None else getattr(self.config, 'NUM_SIMULATIONS', 10)
+        # Set simulations from config (asymmetric budget: fast collection, deep evaluation)
+        if simulations is not None:
+            self.simulations = simulations
+        elif training:
+            self.simulations = getattr(self.config, 'COLLECTION_SIMULATIONS', getattr(self.config, 'NUM_SIMULATIONS', 20))
+        else:
+            self.simulations = getattr(self.config, 'EVALUATION_SIMULATIONS', getattr(self.config, 'NUM_SIMULATIONS', 100))
         
         # Model and MCTS initialization
         if use_remote_inference:
@@ -101,6 +106,14 @@ class MuZeroAgent(BaseAgent):
 
         # Control exploration noise: added during training, disabled during evaluation
         self.mcts.training = training
+
+    def set_training(self, training: bool):
+        """Toggle training mode and update asymmetric simulation budget."""
+        self.mcts.training = training
+        if training:
+            self.simulations = getattr(self.config, 'COLLECTION_SIMULATIONS', getattr(self.config, 'NUM_SIMULATIONS', 20))
+        else:
+            self.simulations = getattr(self.config, 'EVALUATION_SIMULATIONS', getattr(self.config, 'NUM_SIMULATIONS', 100))
         
 
 

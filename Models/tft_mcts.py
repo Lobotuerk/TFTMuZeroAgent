@@ -119,6 +119,7 @@ class TFTMove(MCTS_MoveBase):
 
 
 _GLOBAL_MOVES_CACHE = {}
+_GLOBAL_MOVES_ARRAY = {}
 _GLOBAL_MOVES_LOCK = threading.Lock()
 
 def get_precreated_moves(player_id: str) -> List[TFTMove]:
@@ -151,7 +152,13 @@ def get_precreated_moves(player_id: str) -> List[TFTMove]:
                     actions.append(TFTMove(1, i, j, index=1, player_id=player_id))
                     
         _GLOBAL_MOVES_CACHE[player_id] = actions
+        _GLOBAL_MOVES_ARRAY[player_id] = np.array([m.to_env_action() for m in actions], dtype=np.int32)
         return actions
+
+def get_precreated_moves_and_array(player_id: str):
+    if player_id not in _GLOBAL_MOVES_ARRAY:
+        get_precreated_moves(player_id)
+    return _GLOBAL_MOVES_CACHE[player_id], _GLOBAL_MOVES_ARRAY[player_id]
 
 
 class TFTState(MCTS_StateBase):
@@ -281,8 +288,8 @@ class TFTState(MCTS_StateBase):
         return np.ones((sum(config.ACTION_DIM),), dtype=bool)
 
     def actions_to_try(self) -> List[TFTMove]:
-        """Generate legal moves from current state, filtered by action mask."""
-        all_moves = get_precreated_moves(self.current_player)
+        """Generate legal moves from current state, filtered by action mask using vectorized indexing."""
+        all_moves, moves_arr = get_precreated_moves_and_array(self.current_player)
         if self.mask is None or not np.any(self.mask):
             return all_moves
 
@@ -296,24 +303,26 @@ class TFTState(MCTS_StateBase):
         t1_mask = mask[dims[0]:dims[0] + dims[1]]
         t2_mask = mask[dims[0] + dims[1]:]
 
-        legal_moves = []
-        for m in all_moves:
-            action = m.to_env_action()
-            a_type, t1, t2 = int(action[0]), int(action[1]), int(action[2])
-            if 0 <= a_type < dims[0] and not type_mask[a_type]:
-                continue
-            if a_type == 1:  # move
-                if (0 <= t1 < dims[1] and not t1_mask[t1]) or (0 <= t2 < dims[2] and not t2_mask[t2]):
-                    continue
-            elif a_type in [2, 3]:  # buy, sell
-                if 0 <= t1 < dims[1] and not t1_mask[t1]:
-                    continue
-            legal_moves.append(m)
+        types = moves_arr[:, 0]
+        t1s = moves_arr[:, 1]
+        t2s = moves_arr[:, 2]
 
-        if not legal_moves:
-            legal_moves = all_moves
+        type_valid = type_mask[types]
+        is_move = (types == 1)
+        is_buy_or_sell = (types == 2) | (types == 3)
+        other = ~is_move & ~is_buy_or_sell
 
-        return legal_moves
+        valid = type_valid & (
+            (is_move & t1_mask[t1s] & t2_mask[t2s]) |
+            (is_buy_or_sell & t1_mask[t1s]) |
+            other
+        )
+
+        valid_indices = np.flatnonzero(valid)
+        if len(valid_indices) == 0:
+            return all_moves
+
+        return [all_moves[i] for i in valid_indices]
 
     def next_state(self, move: TFTMove) -> 'TFTState':
         """Apply a move to get the next game state."""

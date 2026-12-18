@@ -312,7 +312,11 @@ class BatchInferenceServer:
         uniform = all(o.shape == first_shape for o in obs_list)
 
         if uniform:
-            batch = torch.stack(obs_list).to(self.device)
+            batch = torch.stack(obs_list)
+            if self.device.type == "cuda":
+                batch = batch.pin_memory().to(self.device, non_blocking=True)
+            else:
+                batch = batch.to(self.device)
         else:
             target = first_shape.numel()
             padded = []
@@ -323,7 +327,11 @@ class BatchInferenceServer:
                 elif flat.numel() > target:
                     flat = flat[:target]
                 padded.append(flat.reshape(first_shape))
-            batch = torch.stack(padded).to(self.device)
+            batch = torch.stack(padded)
+            if self.device.type == "cuda":
+                batch = batch.pin_memory().to(self.device, non_blocking=True)
+            else:
+                batch = batch.to(self.device)
 
         return batch, masks
 

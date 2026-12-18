@@ -194,8 +194,8 @@ async def run_benchmark(num_workers: int, duration_sec: int, base_checkpoint: st
         log("=" * 65)
 
         # Tournament Evaluation
-        log(f"\n[Tournament] Running 2-game tournament with {num_workers}-worker trained weights...")
-        agent.mcts.training = False
+        log(f"\n[Tournament] Running 2-game tournament with {num_workers}-worker trained weights (100 MCTS sims)...")
+        agent.set_training(False)
         eval_configs = [
             (agent, 1),
             (RandomAgent("EvalRandom"), 3),
