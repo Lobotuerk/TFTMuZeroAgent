@@ -493,18 +493,20 @@ class _MultiProcessEnvManager:
 
         while self.should_continue:
             try:
-                has_data = conn.poll()
-                if not has_data:
+                if not conn.poll():
                     if not self.should_continue:
                         break
-                    await asyncio.sleep(0.005)
-                    continue
-                if not self.should_continue:
-                    conn.send(('stop', None))
-                    break
-
-                msg = conn.recv()
+                    msg = await asyncio.to_thread(conn.recv)
+                else:
+                    msg = conn.recv()
             except (EOFError, BrokenPipeError, OSError):
+                break
+
+            if not self.should_continue:
+                try:
+                    conn.send(('stop', None))
+                except Exception:
+                    pass
                 break
 
             if msg[0] == 'infer':
@@ -556,22 +558,18 @@ class _MultiProcessEnvManager:
                 except Exception as e:
                     print(f"[MPEnv {env_id}] flush error: {e}")
 
+                # Asynchronous continuous streaming: restart worker immediately for next game
                 if self.should_continue and self.should_spawn:
-                    with self._game_barrier_counter.get_lock():
-                        self._game_barrier_counter.value += 1
-                        if self._game_barrier_counter.value >= self.num_workers:
-                            self._game_barrier_counter.value = 0
-                            self._game_barrier_event.set()
-                    while not self._game_barrier_event.is_set():
-                        if not self.should_continue:
-                            conn.send(('stop', None))
-                            return
-                        await asyncio.sleep(0.005)
-                    self._game_barrier_event.clear()
                     game_start_time = time.time()
-                    conn.send(('restart', None))
+                    try:
+                        conn.send(('restart', None))
+                    except (BrokenPipeError, OSError, EOFError):
+                        break
                 else:
-                    conn.send(('stop', None))
+                    try:
+                        conn.send(('stop', None))
+                    except Exception:
+                        pass
                     break
 
     async def _handle_env_fixed(self,
@@ -586,11 +584,10 @@ class _MultiProcessEnvManager:
 
         while games_done < num_games:
             try:
-                has_data = conn.poll()
-                if not has_data:
-                    await asyncio.sleep(0.005)
-                    continue
-                msg = conn.recv()
+                if not conn.poll():
+                    msg = await asyncio.to_thread(conn.recv)
+                else:
+                    msg = conn.recv()
             except (EOFError, BrokenPipeError, OSError):
                 break
 
