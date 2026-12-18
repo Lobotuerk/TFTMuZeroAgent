@@ -71,7 +71,7 @@ class EnhancedMCTS:
         self.batch_queue = BlockingBatchInferenceQueue(
             network=network,
             batch_size=threshold,
-            timeout_seconds=0.05,
+            timeout_seconds=0.003,
         )
 
         # Performance tracking
@@ -83,16 +83,12 @@ class EnhancedMCTS:
         }
     
     def get_batch_queue(self, game_id: str) -> BlockingBatchInferenceQueue:
-        """Get or create the dynamic batch queue for a specific game."""
-        with self.batch_queues_lock:
-            if game_id not in self.batch_queues:
-                threshold = getattr(config, 'BATCHED_INFERENCE_THRESHOLD', 64)
-                self.batch_queues[game_id] = BlockingBatchInferenceQueue(
-                    network=self.network,
-                    batch_size=threshold,
-                    timeout_seconds=0.05,
-                )
-            return self.batch_queues[game_id]
+        """Get the unified cross-game batch queue to maximize GPU batch occupancy."""
+        return self.batch_queue
+
+    def cleanup_game(self, game_id: str):
+        """No-op for unified cross-game batch queue."""
+        pass
 
     def _get_local_state(self):
         """Ensure thread-local variables are initialized."""

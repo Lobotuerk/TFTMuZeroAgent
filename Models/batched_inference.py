@@ -21,7 +21,7 @@ class BlockingBatchInferenceQueue:
     Eliminates fixed wait times by tracking active searches and flushing
     immediately when all active searches are blocked waiting for inference.
     """
-    def __init__(self, network, batch_size: int = 64, timeout_seconds: float = 0.05):
+    def __init__(self, network, batch_size: int = 64, timeout_seconds: float = 0.003):
         self.network = network
         self.batch_size = batch_size
         self.timeout_seconds = timeout_seconds
@@ -118,20 +118,23 @@ class BlockingBatchInferenceQueue:
         h_list = []
         for req in requests:
             hs = req.hidden_state
-            if not isinstance(hs, torch.Tensor):
-                hs = torch.tensor(hs, dtype=torch.float32)
+            if isinstance(hs, torch.Tensor):
+                if hs.device != device:
+                    hs = hs.to(device)
+            else:
+                hs = torch.tensor(hs, dtype=torch.float32, device=device)
             h_list.append(hs)
             
-        h_states = torch.stack(h_list).to(device)
+        h_states = torch.stack(h_list)
         actions_np = np.array([req.action for req in requests])
-        actions = torch.tensor(actions_np, dtype=torch.float32).to(device)
+        actions = torch.tensor(actions_np, dtype=torch.float32, device=device)
         
         with torch.no_grad():
             network_output = self.network.recurrent_inference(h_states, actions)
             
         for i, req in enumerate(requests):
             req.result = {
-                "hidden_state": network_output["hidden_state"][i].detach().cpu(),
+                "hidden_state": network_output["hidden_state"][i].detach(),
                 "policy_logits": network_output["policy_logits"][i].detach().cpu().numpy(),
                 "value": network_output["value"][i].detach().cpu().numpy(),
             }

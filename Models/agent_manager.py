@@ -252,19 +252,16 @@ class BatchInferenceServer:
                 net_out = model.initial_inference(batch_tensor)
 
             sync_start = time.perf_counter()
-            if self.device.type == 'cuda':
-                torch.cuda.synchronize()
-            gpu_time = sync_start - gpu_start
-            sync_time = time.perf_counter() - sync_start
+            gpu_time = time.perf_counter() - gpu_start
 
             if self.metrics_collector:
                 self.metrics_collector.record("gpu_forward_pass", gpu_time)
-                self.metrics_collector.record("gpu_sync", sync_time)
+                self.metrics_collector.record("gpu_sync", 0.0)
 
             precomputed = []
             for i in range(batch_size):
                 precomputed.append({
-                    'hidden_state': net_out['hidden_state'][i].cpu().numpy(),
+                    'hidden_state': net_out['hidden_state'][i].detach(),
                     'policy': net_out['policy_logits'][i].cpu().numpy(),
                     'value': net_out['value'][i].cpu().numpy(),
                 })
