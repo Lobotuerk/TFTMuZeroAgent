@@ -100,7 +100,6 @@ async def run_benchmark(num_workers: int, duration_sec: int, base_checkpoint: st
         agent_name=f"MuZero_{num_workers}w",
         global_buffer=global_buffer,
         training=True,
-        simulations=config.NUM_SIMULATIONS,
     )
     if os.path.isfile(base_checkpoint):
         agent.load_weights_from_state_dict(torch.load(base_checkpoint, map_location="cuda" if torch.cuda.is_available() else "cpu"))
