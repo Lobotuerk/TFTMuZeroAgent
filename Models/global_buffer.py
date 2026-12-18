@@ -110,7 +110,7 @@ class GameplayBuffer:
             np.array(reward_batch),
             np.array(policy_batch)
         ]
-        result.append(np.array(target_obs_batch))
+        result.append(np.array(target_obs_batch, dtype=object))
         result.append(np.array(bootstrap_depth_batch))
         return result
 
@@ -372,20 +372,17 @@ class WorkerGlobalBuffer:
 
     async def store_episode_async(self, sample):
         converted = self._convert_sample_if_needed(sample)
-        await self._post_to_server(converted, "gameplay")
+        self.gameplay_buffer.extend(converted)
 
     def store_episode(self, sample):
-        try:
-            loop = asyncio.get_running_loop()
-            if loop.is_running():
-                loop.create_task(self.store_episode_async(sample))
-                return
-        except RuntimeError:
-            pass
-        asyncio.run(self.store_episode_async(sample))
+        converted = self._convert_sample_if_needed(sample)
+        self.gameplay_buffer.extend(converted)
 
     def store_episode_sync(self, sample):
         self.store_episode(sample)
+
+    def clear_gameplay_buffer(self):
+        self.gameplay_buffer.clear()
 
     def store_combat(self, sample):
         if self.combat_buffer.add(sample):

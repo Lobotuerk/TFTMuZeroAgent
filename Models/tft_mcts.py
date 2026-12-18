@@ -243,7 +243,10 @@ class TFTState(MCTS_StateBase):
             self.value = np.asarray(precomputed['value'], dtype=np.float32)
         elif self.network is not None:
             with torch.no_grad():
-                device = next(self.network.parameters()).device
+                try:
+                    device = next(self.network.parameters()).device
+                except Exception:
+                    device = getattr(self.network, 'device', torch.device("cuda" if torch.cuda.is_available() else "cpu"))
                 if isinstance(observation, torch.Tensor):
                     input_obs = observation.to(device)
                 else:
@@ -275,11 +278,42 @@ class TFTState(MCTS_StateBase):
             self.value = 0.5
 
     def _create_default_mask(self) -> np.ndarray:
-        return np.zeros((sum(config.ACTION_DIM),), dtype=bool)
+        return np.ones((sum(config.ACTION_DIM),), dtype=bool)
 
     def actions_to_try(self) -> List[TFTMove]:
-        """Generate all possible moves from current state."""
-        return get_precreated_moves(self.current_player)
+        """Generate legal moves from current state, filtered by action mask."""
+        all_moves = get_precreated_moves(self.current_player)
+        if self.mask is None or not np.any(self.mask):
+            return all_moves
+
+        dims = config.ACTION_DIM  # [7, 37, 37]
+        total_dim = sum(dims)
+        mask = np.asarray(self.mask, dtype=bool)
+        if len(mask) != total_dim:
+            return all_moves
+
+        type_mask = mask[:dims[0]]
+        t1_mask = mask[dims[0]:dims[0] + dims[1]]
+        t2_mask = mask[dims[0] + dims[1]:]
+
+        legal_moves = []
+        for m in all_moves:
+            action = m.to_env_action()
+            a_type, t1, t2 = int(action[0]), int(action[1]), int(action[2])
+            if 0 <= a_type < dims[0] and not type_mask[a_type]:
+                continue
+            if a_type == 1:  # move
+                if (0 <= t1 < dims[1] and not t1_mask[t1]) or (0 <= t2 < dims[2] and not t2_mask[t2]):
+                    continue
+            elif a_type in [2, 3]:  # buy, sell
+                if 0 <= t1 < dims[1] and not t1_mask[t1]:
+                    continue
+            legal_moves.append(m)
+
+        if not legal_moves:
+            legal_moves = all_moves
+
+        return legal_moves
 
     def next_state(self, move: TFTMove) -> 'TFTState':
         """Apply a move to get the next game state."""
@@ -297,7 +331,10 @@ class TFTState(MCTS_StateBase):
                                round_num=self.round_num, batch_queue=self.batch_queue)
 
             with torch.no_grad():
-                device = next(self.network.parameters()).device
+                try:
+                    device = next(self.network.parameters()).device
+                except Exception:
+                    device = getattr(self.network, 'device', torch.device("cuda" if torch.cuda.is_available() else "cpu"))
                 # hidden_state is already a tensor on GPU
                 if isinstance(self.hidden_state, torch.Tensor):
                     input_obs = self.hidden_state.unsqueeze(0).to(device)

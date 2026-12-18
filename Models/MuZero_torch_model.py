@@ -171,17 +171,23 @@ class MuZeroNetwork(AbstractNetwork):
         return encoded_state_normalized
 
     def dynamics(self, hidden_state, action):
+        device = next(self.parameters()).device
+        if isinstance(hidden_state, np.ndarray):
+            hidden_state = torch.from_numpy(hidden_state).float().to(device)
+        else:
+            hidden_state = hidden_state.to(device)
+
         # Convert action to numpy if it's a tensor
         if isinstance(action, torch.Tensor):
             action_np = action.detach().cpu().numpy()
         else:
             action_np = action
 
-        cube_action = torch.from_numpy(action_to_3d(action_np)).float().to(hidden_state.device)
+        cube_action = torch.from_numpy(action_to_3d(action_np)).float().to(device)
 
         next_hidden_state = self.dynamics_network(hidden_state, cube_action)
 
-        # Synthesize dummy zero reward (terminal-only environment)
+        # Synthesize zero reward (terminal-only environment; value head predicts expected final outcome)
         reward = torch.zeros(next_hidden_state.shape[0], 1, device=next_hidden_state.device)
 
         # Scale encoded state between [0, 1] (See paper appendix Training)

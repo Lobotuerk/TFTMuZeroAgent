@@ -4,7 +4,9 @@
 # ---------------------------------------------------------------------------
 set -e
 
-if [ -n "$CONDA_PREFIX" ]; then
+if [ -x "/home/lobo/miniconda3/envs/TFT/bin/python" ]; then
+    PYTHON_EXEC="/home/lobo/miniconda3/envs/TFT/bin/python"
+elif [ -n "$CONDA_PREFIX" ]; then
     PYTHON_EXEC="$CONDA_PREFIX/bin/python"
 else
     PYTHON_EXEC="$(which python)"
@@ -42,10 +44,9 @@ rm -f ./data/combats/*.pkl
 cleanup() {
     # Immediately disable traps to prevent recursive triggering
     trap - SIGINT SIGTERM EXIT
-    echo "============================================================"
-    echo "Terminating all distributed training processes..."
-    echo "============================================================"
-    kill 0 2>/dev/null
+    if [ -n "$SERVER_PID" ]; then
+        kill -TERM "$SERVER_PID" 2>/dev/null || true
+    fi
 }
 
 # Trap Ctrl+C (SIGINT), SIGTERM, and EXIT to trigger cleanup

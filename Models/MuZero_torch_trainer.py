@@ -89,29 +89,38 @@ class Trainer(object):
         # Policy is a concatenation of 3 independent blocks per ACTION_DIM
         target_policy = torch.reshape(torch.tensor(np.array(target_policy)), (-1, num_target_steps, config.ACTION_CONCAT_SIZE)).to(device)
 
+        # Convert target_reward to tensor on correct device
+        if not isinstance(target_reward, torch.Tensor):
+            target_reward = torch.from_numpy(target_reward).float().to(device)
+        else:
+            target_reward = target_reward.float().to(device)
+
         # Compute n-step bootstrap targets via backward accumulation
         # Flatten target_obs for batched inference
-        if target_obs[0] is not None:
-            target_obs_array = np.array([t if t is not None else target_obs[0] for t in target_obs])
+        non_none_obs = next((t for t in target_obs if t is not None), None)
+        if non_none_obs is not None:
+            stacked = np.stack([
+                np.asarray(t, dtype=np.float32) if t is not None else np.asarray(non_none_obs, dtype=np.float32)
+                for t in target_obs
+            ])
             with torch.no_grad():
-                target_output = agent.initial_inference(target_obs_array)
+                target_output = agent.initial_inference(stacked)
                 v_t_plus_n = target_output["value"]
-
-            # Convert target_reward to tensor on correct device
-            target_reward = torch.from_numpy(target_reward).float().to(device)
 
             discount = torch.tensor(config.DISCOUNT, device=device)
             num_steps = target_value.shape[1]
             new_target_value = torch.zeros_like(target_value)
 
-            # Initialize current_z with bootstrap value
-            current_z = (discount ** bootstrap_depth) * v_t_plus_n.squeeze(-1)
-
             # Backward accumulation through unroll steps
+            current_z = (discount ** bootstrap_depth) * v_t_plus_n.squeeze(-1)
             for t in reversed(range(num_steps)):
                 current_z = target_reward[:, t] + discount * current_z
                 new_target_value[:, t] = current_z
-            target_value = new_target_value
+
+            # Only replace target_value for samples where target_obs was present;
+            # for terminal transitions (where target_obs is None), preserve the exact Monte Carlo return!
+            has_target = torch.tensor([t is not None for t in target_obs], device=device).unsqueeze(1)
+            target_value = torch.where(has_target, new_target_value, target_value)
 
         # Precompute split indices from ACTION_DIM
         dims = list(config.ACTION_DIM)
@@ -121,14 +130,14 @@ class Trainer(object):
         value_loss = torch.zeros(batch_size, device=device)
         policy_loss = torch.tensor(0.0, device=device)
 
-        # Define loss functions
-        MSE_loss = torch.nn.MSELoss(reduction='none')
+        # Define loss functions: SmoothL1Loss (Huber) bounds gradients and stabilizes training
+        value_loss_fn = torch.nn.SmoothL1Loss(reduction='none', beta=1.0)
         kl_loss_fn = torch.nn.KLDivLoss(reduction='batchmean')
         for tstep, prediction in enumerate(predictions):
             value = prediction.value
             policy_logits = prediction.policy_logits
 
-            value_loss_step = MSE_loss(value.squeeze(), target_value[:, tstep])
+            value_loss_step = value_loss_fn(value.squeeze(-1), target_value[:, tstep])
             value_loss += value_loss_step
 
             # Split logits and targets into 3 independent blocks

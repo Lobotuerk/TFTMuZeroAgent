@@ -39,7 +39,10 @@ def _tensor_to_bytes(t):
 def _bytes_to_tensor(obj):
     """Convert a (dtype, shape, bytes) dict back to a torch.Tensor."""
     if isinstance(obj, dict) and "dtype" in obj and "shape" in obj and "data" in obj:
-        dtype = getattr(torch, obj["dtype"])
+        dtype_str = str(obj["dtype"])
+        if dtype_str.startswith("torch."):
+            dtype_str = dtype_str[6:]
+        dtype = getattr(torch, dtype_str)
         return torch.frombuffer(bytearray(obj["data"]), dtype=dtype).reshape(obj["shape"])
     if isinstance(obj, dict):
         return {k: _bytes_to_tensor(v) for k, v in obj.items()}
@@ -104,6 +107,13 @@ class RemoteMuZeroNetwork:
         self.timeout = timeout
         self.max_retries = max_retries
         self.base_delay = base_delay
+
+    @property
+    def device(self):
+        return torch.device("cpu")
+
+    def parameters(self):
+        return iter([torch.empty(0, device="cpu")])
 
     def initial_inference(self, observation):
         """Run initial inference via the remote server.
@@ -175,6 +185,34 @@ class RemoteMuZeroNetwork:
             raise ConnectionError(f"Remote inference error: {response['error']}")
 
         return _bytes_to_tensor(response)
+
+    def prediction(self, hidden_state):
+        """Run prediction via the remote server.
+
+        Args:
+            hidden_state: Hidden state tensor.
+
+        Returns:
+            Tuple of (policy_logits, value).
+        """
+        hs_serializable = _tensor_to_bytes(hidden_state)
+        request = {
+            "model_version": self.model_version,
+            "method": "prediction",
+            "args": {"hidden_state": hs_serializable},
+        }
+
+        payload = _dumps_request(request)
+        frame = _pack_frame(payload)
+
+        response_data = self._send_request_with_retry(frame)
+        response = _loads_request(response_data)
+
+        if "error" in response:
+            raise ConnectionError(f"Remote inference error: {response['error']}")
+
+        res = _bytes_to_tensor(response)
+        return res["policy"], res["value"]
 
     def _send_request_with_retry(self, frame: bytes) -> bytes:
         """Send a request frame and receive the response, with retry and exponential backoff."""

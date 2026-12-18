@@ -1,0 +1,56 @@
+{
+  "metadata": {
+    "git_commit": "5320a17",
+    "git_branch": "main",
+    "timestamp": "2026-12-18T14:19:50Z",
+    "args": {
+      "num_games": 1,
+      "steps_per_game": 50,
+      "agent_setup": "tournament",
+      "mcts_simulations": 10,
+      "use_mock_env": false,
+      "deep_mcts": false,
+      "seed": null
+    }
+  },
+  "system": {
+    "rss_mb_start": 50.90234375,
+    "rss_mb_end": 1305.2734375,
+    "vms_mb_start": 2232.68359375,
+    "vms_mb_end": 71842.171875,
+    "system_memory_percent_avg": 6.4,
+    "gpu_memory_allocated_mb_peak": 494.02099609375,
+    "gpu_memory_max_allocated_mb_peak": 494.4248046875,
+    "gpu_memory_stddev_mb": 0.0
+  },
+  "performance": {
+    "total_duration_s": 4.210356852000018,
+    "env_step_time_ms_avg": 8.8167416400006,
+    "env_step_time_ms_median": 1.0038689999873895,
+    "env_step_time_ms_std": 25.845779568916754,
+    "get_actions_time_ms_avg": 0.0
+  },
+  "agents": {
+    "MuZeroAgent": {
+      "total_actions": 50,
+      "time_per_action_ms_avg": 73.11037810000016,
+      "time_per_action_ms_median": 51.04959999999892
+    },
+    "RandomAgent": {
+      "total_actions": 250,
+      "time_per_action_ms_avg": 0.023378920000595826,
+      "time_per_action_ms_median": 0.017003999971620942
+    },
+    "CultistAgent": {
+      "total_actions": 50,
+      "time_per_action_ms_avg": 0.09169745999543011,
+      "time_per_action_ms_median": 0.090592999981709
+    },
+    "DivineAgent": {
+      "total_actions": 50,
+      "time_per_action_ms_avg": 0.06934618000286719,
+      "time_per_action_ms_median": 0.07061050001766489
+    }
+  },
+  "deep_mcts": {}
+}

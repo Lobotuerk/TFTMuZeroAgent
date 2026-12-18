@@ -4,7 +4,9 @@
 # ---------------------------------------------------------------------------
 set -e
 
-if [ -n "$CONDA_PREFIX" ]; then
+if [ -x "/home/lobo/miniconda3/envs/TFT/bin/python" ]; then
+    PYTHON_EXEC="/home/lobo/miniconda3/envs/TFT/bin/python"
+elif [ -n "$CONDA_PREFIX" ]; then
     PYTHON_EXEC="$CONDA_PREFIX/bin/python"
 else
     PYTHON_EXEC="$(which python)"

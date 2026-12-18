@@ -215,7 +215,16 @@ async def train_server_mode(args):
         except Exception:
             return web.Response(status=500, text="Failed to promote best model")
 
+    async def handle_health(request):
+        return web.json_response({
+            "status": "ok",
+            "step": orch.training_step,
+            "gameplay_buffer_size": len(orch.global_buffer.gameplay_buffer),
+            "combat_buffer_size": orch.global_buffer.combat_buffer.size,
+        })
+
     app = web.Application(client_max_size=0)
+    app.router.add_get("/api/v1/health", handle_health)
     app.router.add_post("/api/v1/experience", handle_experience)
     app.router.add_get("/api/v1/weights/{name}", handle_weights)
     app.router.add_post("/api/v1/weights/promote_best", handle_promote_best)
@@ -285,6 +294,9 @@ async def worker_mode(args):
     # Use remote inference for all worker roles
     uds_path = "/tmp/tft_muzero_inference.sock"
 
+    from Models.global_buffer import WorkerGlobalBuffer
+    orch.global_buffer = WorkerGlobalBuffer()
+
     if is_collector:
         # Replace local model with remote inference
         from Models.MuZero_torch_agent import MuZeroAgent as RemoteAgent
@@ -304,7 +316,14 @@ async def worker_mode(args):
         orch.current_model = collection_agent
 
         from Models.agent_manager import create_custom_agent_setup
-        agent_configs = [(collection_agent, 8)]
+        from Models.Common_agents import RandomAgent, CultistAgent, DivineAgent, WarlordAgent
+        agent_configs = [
+            (collection_agent, 2),
+            (RandomAgent("Random"), 2),
+            (CultistAgent(), 2),
+            (DivineAgent(), 1),
+            (WarlordAgent(), 1),
+        ]
         orch.agent_manager, _ = create_custom_agent_setup(
             agent_configs,
             max_batch_size=cfg.max_batch_size,

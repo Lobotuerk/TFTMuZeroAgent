@@ -39,7 +39,10 @@ def _tensor_to_serializable(t):
 def _serializable_to_tensor(obj):
     """Convert a pickled tensor dict back to a torch.Tensor."""
     if isinstance(obj, dict) and "dtype" in obj and "shape" in obj and "data" in obj:
-        dtype = getattr(torch, obj["dtype"])
+        dtype_str = str(obj["dtype"])
+        if dtype_str.startswith("torch."):
+            dtype_str = dtype_str[6:]
+        dtype = getattr(torch, dtype_str)
         return torch.frombuffer(bytearray(obj["data"]), dtype=dtype).reshape(obj["shape"])
     if isinstance(obj, dict):
         return {k: _serializable_to_tensor(v) for k, v in obj.items()}
@@ -86,6 +89,18 @@ def _execute_initial_inference_sync(model, observation):
     return result
 
 
+def _execute_prediction_sync(model, hidden_state):
+    """Synchronous prediction (for asyncio.to_thread)."""
+    device = next(model.parameters()).device
+    if isinstance(hidden_state, np.ndarray):
+        hidden_state = torch.from_numpy(hidden_state).float().to(device)
+    else:
+        hidden_state = hidden_state.to(device)
+    with torch.no_grad():
+        policy, value = model.prediction(hidden_state)
+    return {"policy": policy, "value": value}
+
+
 def _execute_recurrent_inference_sync(model, hidden_state, action):
     """Synchronous recurrent inference (for asyncio.to_thread)."""
     if model._cuda_stream:
@@ -128,12 +143,14 @@ class UDSInferenceServer:
         """Start the UDS server, blocking until stopped."""
         import os
         if os.path.exists(self.socket_path):
-            os.unlink(self.socket_path)
+            try:
+                os.unlink(self.socket_path)
+            except OSError:
+                pass
 
-        loop = asyncio.get_event_loop()
-        self._server = await loop.create_unix_listener(
-            self.socket_path,
+        self._server = await asyncio.start_unix_server(
             self._handle_connection,
+            path=self.socket_path,
         )
         self._running = True
         logger.info(f"UDS Inference server listening on {self.socket_path}")
@@ -154,7 +171,10 @@ class UDSInferenceServer:
             await self._server.wait_closed()
         import os
         if os.path.exists(self.socket_path):
-            os.unlink(self.socket_path)
+            try:
+                os.unlink(self.socket_path)
+            except OSError:
+                pass
         logger.info(f"UDS Inference server stopped")
 
     async def _handle_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
@@ -199,10 +219,17 @@ class UDSInferenceServer:
                     writer.write(frame)
                     await writer.drain()
                 except Exception as e:
+                    import traceback
+                    print(f"Server error during inference: {e}")
+                    traceback.print_exc()
                     logger.error(f"Inference error: {e}")
                     await self._send_error(writer, str(e))
         except (ConnectionResetError, BrokenPipeError):
             pass
+        except Exception as e:
+            import traceback
+            print(f"Exception in _handle_connection: {e}")
+            traceback.print_exc()
         finally:
             writer.close()
             try:
@@ -221,6 +248,10 @@ class UDSInferenceServer:
             action = _serializable_to_tensor(args.get("action"))
             result = await asyncio.to_thread(self._execute_recurrent_inference, model, hidden_state, action)
             return result
+        elif method == "prediction":
+            hidden_state = _serializable_to_tensor(args.get("hidden_state"))
+            result = await asyncio.to_thread(self._execute_prediction, model, hidden_state)
+            return result
         else:
             raise ValueError(f"Unknown method: {method}")
 
@@ -231,6 +262,10 @@ class UDSInferenceServer:
     def _execute_recurrent_inference(self, model, hidden_state, action):
         """Run recurrent_inference (called via asyncio.to_thread to avoid blocking event loop)."""
         return _execute_recurrent_inference_sync(model, hidden_state, action)
+
+    def _execute_prediction(self, model, hidden_state):
+        """Run prediction (called via asyncio.to_thread to avoid blocking event loop)."""
+        return _execute_prediction_sync(model, hidden_state)
 
     @staticmethod
     async def _read_exact(reader: asyncio.StreamReader, n: int) -> bytes:

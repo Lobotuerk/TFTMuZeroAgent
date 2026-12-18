@@ -67,38 +67,59 @@ class ReplayBuffer:
             'num_policies': len(self.policys)
         }
 
-    def move_buffer_to_global(self, final_value):
-        """Move buffer to global storage"""
+    def _build_replay_set(self, final_value):
         max_obs = len(self.observations)
         if max_obs == 0:
-            return
+            return []
 
         replay_set = []
         final_val = float(final_value)
 
-        returns = np.zeros(max_obs)
+        returns = np.zeros(max_obs, dtype=np.float32)
         returns[-1] = final_val
         for i in reversed(range(max_obs - 1)):
             returns[i] = self.rewards[i] + config.DISCOUNT * returns[i + 1]
 
-        for t in range(config.UNROLL_STEPS, max_obs):
-            unroll_steps = min(config.UNROLL_STEPS, max_obs - t)
-            if unroll_steps < config.UNROLL_STEPS:
-                continue
+        dummy_action = [0, 0, 0]
+        from Models.action_conversion import action_3d_to_policy
+        dummy_policy = action_3d_to_policy(dummy_action)
 
-            start = t - config.UNROLL_STEPS
-
-            unroll_returns = returns[start:start + unroll_steps]
+        unroll_k = config.UNROLL_STEPS
+        for start in range(max_obs):
+            avail = max_obs - start
+            if avail >= unroll_k:
+                act_slice = list(self.actions[start : start + unroll_k])
+                ret_slice = list(returns[start : start + unroll_k])
+                rew_slice = list(self.rewards[start : start + unroll_k])
+                pol_slice = list(self.policys[start : start + unroll_k])
+                target_obs = self.observations[start + unroll_k] if (start + unroll_k < max_obs) else None
+                depth = unroll_k
+            else:
+                pad = unroll_k - avail
+                act_slice = list(self.actions[start:]) + [dummy_action] * pad
+                ret_slice = list(returns[start:]) + [0.0] * pad
+                rew_slice = list(self.rewards[start:]) + [0.0] * pad
+                pol_slice = list(self.policys[start:]) + [dummy_policy] * pad
+                target_obs = None
+                depth = avail
 
             replay_set.append([
                 self.observations[start],
-                self.actions[start:t],
-                unroll_returns,
-                self.rewards[start:t],
-                self.policys[start:t],
-                None,
-                unroll_steps,
+                act_slice,
+                ret_slice,
+                rew_slice,
+                pol_slice,
+                target_obs,
+                depth,
             ])
+
+        return replay_set
+
+    def move_buffer_to_global(self, final_value):
+        """Move buffer to global storage"""
+        replay_set = self._build_replay_set(final_value)
+        if not replay_set:
+            return
 
         if hasattr(self.global_buffer, 'store_episode_sync'):
             self.global_buffer.store_episode_sync(replay_set)
@@ -111,36 +132,9 @@ class ReplayBuffer:
 
     async def move_buffer_to_global_async(self, final_value):
         """Async version of move_buffer_to_global for better performance"""
-        max_obs = len(self.observations)
-        if max_obs == 0:
+        replay_set = self._build_replay_set(final_value)
+        if not replay_set:
             return
-
-        replay_set = []
-        final_val = float(final_value)
-
-        returns = np.zeros(max_obs)
-        returns[-1] = final_val
-        for i in reversed(range(max_obs - 1)):
-            returns[i] = self.rewards[i] + config.DISCOUNT * returns[i + 1]
-
-        for t in range(config.UNROLL_STEPS, max_obs):
-            unroll_steps = min(config.UNROLL_STEPS, max_obs - t)
-            if unroll_steps < config.UNROLL_STEPS:
-                continue
-
-            start = t - config.UNROLL_STEPS
-
-            unroll_returns = returns[start:start + unroll_steps]
-
-            replay_set.append([
-                self.observations[start],
-                self.actions[start:t],
-                unroll_returns,
-                self.rewards[start:t],
-                self.policys[start:t],
-                None,
-                unroll_steps,
-            ])
 
         if hasattr(self.global_buffer, 'store_episode_async'):
             await self.global_buffer.store_episode_async(replay_set)

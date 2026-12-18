@@ -110,7 +110,10 @@ class BlockingBatchInferenceQueue:
             return
             
         if device is None:
-            device = next(self.network.parameters()).device
+            try:
+                device = next(self.network.parameters()).device
+            except Exception:
+                device = getattr(self.network, 'device', torch.device("cpu"))
             
         h_list = []
         for req in requests:

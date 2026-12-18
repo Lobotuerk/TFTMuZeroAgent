@@ -78,10 +78,12 @@ def _env_worker_main(env_id: int, conn):
                 msg = conn.recv()
             except (EOFError, BrokenPipeError, OSError):
                 return
-            if msg[0] == 'stop':
+            if not msg or msg[0] in ('stop', 'pause'):
                 return
 
             actions = msg[1]
+            if actions is None or not isinstance(actions, dict):
+                actions = {pid: [0, 0, 0] for pid in env.possible_agents}
 
             processed = {}
             for pid, action in actions.items():
@@ -518,7 +520,10 @@ class _MultiProcessEnvManager:
                     conn.send(('actions', actions))
                 except Exception as e:
                     print(f"[MPEnv {env_id}] inference error: {e}")
-                    conn.send(('stop', None))
+                    try:
+                        conn.send(('stop', None))
+                    except Exception:
+                        pass
                     break
 
             elif msg[0] == 'done':
@@ -598,7 +603,10 @@ class _MultiProcessEnvManager:
                     )
                     conn.send(('actions', actions))
                 except Exception:
-                    conn.send(('stop', None))
+                    try:
+                        conn.send(('stop', None))
+                    except Exception:
+                        pass
                     break
 
             elif msg[0] == 'done':
