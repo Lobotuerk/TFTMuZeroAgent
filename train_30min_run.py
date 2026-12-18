@@ -61,7 +61,7 @@ async def run_30min():
         (WarlordAgent(), 1),
     ]
     agent_mgr, _ = create_custom_agent_setup(collection_configs)
-    env_mgr = _MultiProcessEnvManager(num_workers=2)
+    env_mgr = _MultiProcessEnvManager(num_workers=4)
 
     # TensorBoard logging
     run_ts = time.strftime("%Y%m%d-%H%M%S")
@@ -80,8 +80,8 @@ async def run_30min():
 
     try:
         while time.time() - start_time < TARGET_DURATION:
-            # 1. Run 1 parallel batch of games (2 concurrent games)
-            results = await env_mgr.run_fixed_games(agent_mgr, 2)
+            # 1. Run 1 parallel batch of games (4 concurrent games across workers)
+            results = await env_mgr.run_fixed_games(agent_mgr, 4)
             games_completed += len(results)
 
             # 2. Train on collected experience

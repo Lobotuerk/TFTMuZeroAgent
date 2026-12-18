@@ -35,9 +35,16 @@ class Trainer(object):
 
         self.optimizer.zero_grad()
 
-        loss = self.compute_loss(agent, observation, action, value, reward, policy, target_obs, bootstrap_depth, combats, train_step, summary_writer)
+        device_type = 'cuda' if next(agent.parameters()).is_cuda else 'cpu'
+        use_amp = getattr(config, 'USE_AMP', True) and (device_type == 'cuda' and torch.cuda.is_bf16_supported())
 
-        loss = loss.mean()
+        if use_amp:
+            with torch.amp.autocast(device_type, dtype=torch.bfloat16):
+                loss = self.compute_loss(agent, observation, action, value, reward, policy, target_obs, bootstrap_depth, combats, train_step, summary_writer)
+                loss = loss.mean()
+        else:
+            loss = self.compute_loss(agent, observation, action, value, reward, policy, target_obs, bootstrap_depth, combats, train_step, summary_writer)
+            loss = loss.mean()
 
         loss.backward()
         torch.nn.utils.clip_grad_norm_(agent.parameters(), max_norm=config.MAX_GRAD_NORM)
