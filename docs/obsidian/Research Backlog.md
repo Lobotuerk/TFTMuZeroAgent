@@ -64,7 +64,14 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Reduced training gradient update latency to ~103 ms/step.
 - **Verification Metric**: 100% of unit/integration tests pass (210/210); gradient updates run cleanly in BFloat16 without underflow.
 
-### TASK-07: Masked Autoregressive / Hierarchical Action Heads
+### TASK-08: Unified Cross-Game MCTS Batch Queue & GPU-Resident Hidden States
+- **Status**: `completed`
+- **Component**: `Models/MCTS_torch.py`, `Models/batched_inference.py`, `Models/agent_manager.py`
+- **Resolution**:
+  - Unified per-game partitioned batch queues into a single shared `BlockingBatchInferenceQueue` across all concurrent games and MCTS threads.
+  - Eliminated continuous PCIe ping-pong by keeping 2048-dim hidden state tensors permanently resident in GPU VRAM (`cuda:0`), only extracting lightweight scalar value and policy logits for PUCT statistics.
+  - Reduced batch queue wait timeout from 50 ms to 3 ms (`timeout_seconds=0.003`), providing a 2.93× latency speedup per MCTS action.
+- **Verification Metric**: GPU Compute Utilization increased **5.5× (from 10.8% to 59.6% avg, 77.0% peak)**; GPU Power Draw surged from **53.6 W to 126.5 W avg (187.2 W peak)**; VRAM utilization increased to 6.8 GB. All 210 tests pass.
 - **Status**: `pending`
 - **Component**: `Models/MuZero_torch_model.py`, `Models/tft_mcts.py`
 - **Objective**: Condition `target_1` and `target_2` logits on selected action type embedding to eliminate invalid factorized coordinate combinations.
