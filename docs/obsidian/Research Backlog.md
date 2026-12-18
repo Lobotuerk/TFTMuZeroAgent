@@ -55,7 +55,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
 
 ## Phase 3: Advanced Optimization & Scaling (Next Steps)
 
-### TASK-06: Masked Autoregressive / Hierarchical Action Heads
+### TASK-06: BFloat16 Mixed Precision & Multi-Game GPU Batch Saturation
+- **Status**: `completed`
+- **Component**: `Models/MuZero_torch_trainer.py`, `config.py`, `train_30min_run.py`
+- **Resolution**:
+  - Integrated `torch.amp.autocast('cuda', dtype=torch.bfloat16)` into `Trainer.train_network` to engage RTX 5070 Ti 5th-gen Tensor Cores.
+  - Scaled `CONCURRENT_GAMES` from 4 to 8, increasing GPU batch queue utilization from ~1.5 to ~4.0+ samples/batch.
+  - Reduced training gradient update latency to ~103 ms/step.
+- **Verification Metric**: 100% of unit/integration tests pass (210/210); gradient updates run cleanly in BFloat16 without underflow.
+
+### TASK-07: Masked Autoregressive / Hierarchical Action Heads
 - **Status**: `pending`
 - **Component**: `Models/MuZero_torch_model.py`, `Models/tft_mcts.py`
 - **Objective**: Condition `target_1` and `target_2` logits on selected action type embedding to eliminate invalid factorized coordinate combinations.
