@@ -470,6 +470,163 @@ async def worker_mode(args):
     return True
 
 
+async def local_mode(args):
+    """Direct high-performance GPU training mode (zero IPC / socket serialization overhead)."""
+    import datetime
+    import os
+    import torch
+    import numpy as np
+    from torch.utils.tensorboard import SummaryWriter
+    from Models.global_buffer import create_global_buffer
+    from Models.MuZero_torch_agent import MuZeroAgent
+    from Models.MuZero_torch_trainer import Trainer
+    from Models.Common_agents import RandomAgent, CultistAgent, DivineAgent, WarlordAgent
+    from Models.agent_manager import create_custom_agent_setup
+
+    print("=== Local High-Performance Training Mode (Direct GPU) ===")
+    cfg = _build_config(args)
+    orch = TrainingOrchestrator(cfg)
+
+    os.makedirs("./checkpoint", exist_ok=True)
+    os.makedirs("./logs", exist_ok=True)
+
+    batch_size = cfg.max_batch_size
+    orch.global_buffer = create_global_buffer(batch_size=batch_size)
+    orch.trainer = Trainer()
+
+    orch.current_model = MuZeroAgent(
+        agent_name="MuZero_Learner",
+        global_buffer=orch.global_buffer,
+        training=True,
+    )
+
+    checkpoint_path = getattr(args, "checkpoint", None) or "./checkpoint/latest_model.pth"
+    if os.path.isfile(checkpoint_path):
+        orch.current_model.load_weights_from_state_dict(
+            torch.load(checkpoint_path, map_location="cuda" if torch.cuda.is_available() else "cpu")
+        )
+        print(f"[Local] Loaded weights from {checkpoint_path}")
+    elif os.path.isfile("./checkpoint/model_1hour_trained.pth"):
+        orch.current_model.load_weights_from_state_dict(
+            torch.load("./checkpoint/model_1hour_trained.pth", map_location="cuda" if torch.cuda.is_available() else "cpu")
+        )
+        print("[Local] Resumed weights from ./checkpoint/model_1hour_trained.pth")
+
+    collection_configs = [
+        (orch.current_model, 2),
+        (RandomAgent("Random"), 2),
+        (CultistAgent(), 2),
+        (DivineAgent(), 1),
+        (WarlordAgent(), 1),
+    ]
+    orch.agent_manager, _ = create_custom_agent_setup(collection_configs)
+    num_workers = cfg.concurrent_games if cfg.concurrent_games > 0 else 4
+    orch.env_manager = orch._create_env_manager(num_workers)
+
+    run_ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    log_dir = f"./logs/{cfg.run_name}{run_ts}" if cfg.run_name else f"./logs/local_{run_ts}"
+    orch.summary_writer = SummaryWriter(log_dir)
+    print(f"[Local] TensorBoard logging active: {log_dir}")
+
+    duration = getattr(args, "duration", 0)
+    eval_interval = getattr(args, "eval_interval", 600)
+    games_completed = 0
+    loss_history = []
+    action_latencies = []
+
+    start_time = time.time()
+    last_report_time = start_time
+    last_eval_time = start_time
+
+    try:
+        orch.training_active = True
+        while orch.training_active and orch.training_step < args.max_steps:
+            if duration > 0 and time.time() - start_time >= duration:
+                print(f"\n[Local] Reached target duration of {duration}s. Wrapping up...")
+                break
+
+            results = await orch.env_manager.run_fixed_games(orch.agent_manager, num_workers)
+            games_completed += len(results)
+
+            for t in orch.agent_manager.last_action_times.values():
+                if t > 0:
+                    action_latencies.append(t)
+
+            train_steps_this_cycle = 0
+            max_drain = num_workers * 10
+            while orch.global_buffer.available_gameplay_batch() and train_steps_this_cycle < max_drain:
+                batch = orch.global_buffer.read_gameplay_batch()
+                if batch is None:
+                    break
+
+                loss = orch.trainer.compute_loss(
+                    orch.current_model.model,
+                    batch[0], batch[1], batch[2], batch[3], batch[4], batch[5], batch[6],
+                    combats=[],
+                    train_step=orch.training_step,
+                    summary_writer=orch.summary_writer,
+                )
+                orch.trainer.train_network(
+                    batch,
+                    combats=[],
+                    agent=orch.current_model.model,
+                    train_step=orch.training_step,
+                    summary_writer=orch.summary_writer,
+                )
+                orch.training_step += 1
+                train_steps_this_cycle += 1
+                loss_history.append(loss.item())
+
+                if orch.training_step % cfg.sync_steps == 0:
+                    orch.save_current_checkpoint()
+                    torch.save(orch.current_model.model.state_dict(), "./checkpoint/latest_model.pth")
+                    print(f"[Local] Saved checkpoint step {orch.training_step}")
+
+            now = time.time()
+            if now - last_report_time >= 30:
+                elapsed = now - start_time
+                recent_loss = float(np.mean(loss_history[-20:])) if loss_history else 0.0
+                buf_size = orch.global_buffer.get_gameplay_buffer_size()
+                avg_act_ms = float(np.mean(action_latencies[-100:]) * 1000) if action_latencies else 0.0
+                g_rate = games_completed / (elapsed / 60) if elapsed > 0 else 0.0
+                print(f"[{time.strftime('%H:%M:%S')}] Elapsed: {elapsed/60:.1f}m | Games: {games_completed} ({g_rate:.1f} g/m) | Steps: {orch.training_step} | Loss: {recent_loss:.2f} | Act: {avg_act_ms:.1f}ms | Buffer: {buf_size}", flush=True)
+                last_report_time = now
+
+            if eval_interval > 0 and now - last_eval_time >= eval_interval:
+                last_eval_time = now
+                print(f"\n[Local] Running milestone evaluation tournament at step {orch.training_step}...", flush=True)
+                orch.current_model.set_training(False)
+                eval_configs = [
+                    (orch.current_model, 1),
+                    (RandomAgent("EvalRandom"), 3),
+                    (CultistAgent(), 2),
+                    (DivineAgent(), 1),
+                    (WarlordAgent(), 1),
+                ]
+                eval_mgr, _ = create_custom_agent_setup(eval_configs)
+                eval_env_mgr = orch._create_env_manager(1)
+                eval_results = await eval_env_mgr.run_fixed_games(eval_mgr, 1)
+                for er in eval_results:
+                    for pid, place in er.placements.items():
+                        if er.agent_mapping.get(pid) is orch.current_model:
+                            orch.summary_writer.add_scalar("evaluation/placement", place, orch.training_step)
+                            print(f"  >>> Step {orch.training_step} Tournament Placement: #{place} of 8", flush=True)
+                eval_mgr.shutdown()
+                eval_env_mgr.stop()
+                orch.current_model.set_training(True)
+
+    except KeyboardInterrupt:
+        print("\n[Local] Training interrupted by user.")
+    finally:
+        torch.save(orch.current_model.model.state_dict(), "./checkpoint/latest_model.pth")
+        print("[Local] Synced final weights to ./checkpoint/latest_model.pth")
+        orch.agent_manager.shutdown()
+        orch.env_manager.stop()
+        orch.summary_writer.close()
+
+    return True
+
+
 async def async_main():
     """Main async entry point."""
     parser = argparse.ArgumentParser(
@@ -483,9 +640,16 @@ async def async_main():
                         help="Run name for logging")
 
     parser.add_argument("--mode", "-m",
-                        choices=["train_server", "worker"],
-                        default="train_server",
-                        help="Execution mode")
+                        choices=["local", "train_server", "worker"],
+                        default="local",
+                        help="Execution mode (default: local for direct GPU training)")
+
+    parser.add_argument("--duration", "-d", type=int, default=0,
+                        help="Target duration in seconds (local mode; 0 = infinite / max_steps)")
+    parser.add_argument("--eval_interval", type=int, default=600,
+                        help="Seconds between evaluation tournaments (local mode; default: 600)")
+    parser.add_argument("--checkpoint", type=str, default=None,
+                        help="Path to checkpoint to load / resume from")
 
     parser.add_argument("--worker_id", type=int, default=0,
                         help="ID of this collection worker (worker mode)")
@@ -512,7 +676,9 @@ async def async_main():
 
     success = False
     try:
-        if args.mode == "train_server":
+        if args.mode == "local":
+            success = await local_mode(args)
+        elif args.mode == "train_server":
             success = await train_server_mode(args)
         elif args.mode == "worker":
             success = await worker_mode(args)

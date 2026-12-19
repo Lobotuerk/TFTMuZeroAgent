@@ -51,17 +51,27 @@ The project is structured around a central **Training Orchestrator** that drives
    cd ..
    ```
 
-### Running the System (Distributed Workflow)
+### Running the System
 
 Always run the project via the `run_tft.sh` wrapper script. It activates the `TFT` conda environment (with the free-threaded Python build) and sets up `PYTHONPATH` automatically.
 
-The primary entry point is `main.py`, which supports two modes of operation:
+#### 1. Local GPU Training (Recommended for Single-Machine)
+High-performance direct GPU training utilizing BFloat16 Automatic Mixed Precision (AMP), asynchronous streaming collection, vectorized mask filtering, and unified GPU batch queues:
+```bash
+./run_tft.sh python main.py --mode local
+```
+**Options:**
+- `--duration <seconds>`: Target training duration in seconds (e.g. `--duration 1800` for 30 minutes; `0` for continuous).
+- `--checkpoint <path>`: Checkpoint file to resume weights from (defaults to `./checkpoint/latest_model.pth`).
+- `--eval_interval <seconds>`: Seconds between milestone tournament evaluations (default: 600).
+- `--concurrent_games <n>`: Number of parallel simulation environments (default: 4).
 
-- **Run the HTTP Training Server** (GPU-bound process that trains the model and serves an HTTP API):
+#### 2. Distributed Cluster Workflow (Multi-Node)
+For horizontal scaling across separate GPU server and CPU worker machines:
+- **Run the HTTP Training Server** (GPU-bound process):
   ```bash
   ./run_server_distributed.sh
   ```
-
 - **Run the cluster workers** (CPU-bound processes for game collection and evaluation):
   ```bash
   ./run_workers_distributed.sh

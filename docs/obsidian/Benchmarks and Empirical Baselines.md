@@ -75,7 +75,26 @@ Empirical head-to-head evaluation running complete 8-player TFT games to round t
 
 ---
 
-## 9. 1-Hour Continuous Training & Evolution Milestone
+## 10. Official Main Script (`main.py --mode local`) 30-Minute Run
+
+Empirical results from running the unified official repository entry point:
+```bash
+./run_tft.sh python main.py --mode local --duration 1800 --eval_interval 300
+```
+- **Duration**: Exactly **30.0 minutes** (1,800 seconds)
+- **Games Simulated**: **88 complete 8-player games** (steady **2.93 games/min**)
+- **Gradient Updates Executed**: **291 training steps** (9.70 updates/min)
+- **Checkpoints Saved**: `./checkpoint/latest_model.pth` (updated at step 200 and completion)
+- **Action Selection Latency**: **~20.4 – 26.7 ms / action**
+- **TensorBoard Telemetry**: `./logs/local_20261219-014905`
+
+### Milestone Tournament Standings During the Run (100 MCTS Simulations)
+- **Step 83**: **#4 of 8** (Top half)
+- **Step 132**: **#5 of 8**
+- **Step 188**: **#1 of 8 (CHAMPION)** (Dominant victory over all heuristics)
+- **Step 241**: **#6 of 8**
+- **Step 291**: **#7 of 8**
+
 
 Empirical results from the full 1-hour continuous training run (`train_1hour_run.py`) on NVIDIA RTX 5070 Ti:
 
