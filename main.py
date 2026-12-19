@@ -538,6 +538,8 @@ async def local_mode(args):
     last_report_time = start_time
     last_eval_time = start_time
 
+    print(f"[Local] Starting collection & training loop (rapid cycles for instant streaming)...", flush=True)
+
     try:
         orch.training_active = True
         while orch.training_active and orch.training_step < args.max_steps:
@@ -545,7 +547,8 @@ async def local_mode(args):
                 print(f"\n[Local] Reached target duration of {duration}s. Wrapping up...")
                 break
 
-            results = await orch.env_manager.run_fixed_games(orch.agent_manager, num_workers)
+            cycle_games = min(num_workers, 2)
+            results = await orch.env_manager.run_fixed_games(orch.agent_manager, cycle_games)
             games_completed += len(results)
 
             for t in orch.agent_manager.last_action_times.values():
