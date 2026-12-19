@@ -210,7 +210,20 @@ class Trainer(object):
 
         accs = {k: torch.stack(v, -1) for k, v in accs.items()}
 
-        mean_loss = value_loss.mean() + policy_loss.mean()
+        # Compute policy entropy and apply entropy bonus to prevent policy collapse
+        policy_entropies = []
+        for tstep, prediction in enumerate(predictions):
+            logits = prediction.policy_logits
+            probs = torch.softmax(logits, dim=-1)
+            log_probs = torch.log(probs + 1e-10)
+            entropy = -(probs * log_probs).sum(dim=-1).mean()
+            policy_entropies.append(entropy)
+        mean_entropy = torch.mean(torch.stack(policy_entropies))
+
+        entropy_weight = getattr(config, 'ENTROPY_WEIGHT', 0.01)
+        entropy_loss = -entropy_weight * mean_entropy
+
+        mean_loss = value_loss.mean() + policy_loss.mean() + entropy_loss
         if len(combats) > 0 and combat_board_loss is not None:
             mean_loss += combat_board_loss.mean()
         mean_loss.register_hook(lambda grad: grad * (1 / config.UNROLL_STEPS))
@@ -232,20 +245,13 @@ class Trainer(object):
 
             summary_writer.add_scalar('losses/value', torch.mean(value_loss).detach().cpu().item(), train_step)
             summary_writer.add_scalar('losses/policy', torch.mean(policy_loss).detach().cpu().item(), train_step)
+            summary_writer.add_scalar('losses/entropy', entropy_loss.detach().cpu().item(), train_step)
             if len(combats) > 0 and combat_board_loss is not None:
                 summary_writer.add_scalar('losses/combat_contrastive', combat_board_loss.mean().detach().cpu().item(), train_step)
             summary_writer.add_scalar('losses/total', torch.mean(mean_loss).detach().cpu().item(), train_step)
 
             summary_writer.add_scalar('accuracy/value', -get_mean('value_diff'), train_step)
-
-            policy_entropies = []
-            for tstep, prediction in enumerate(predictions):
-                logits = prediction.policy_logits
-                probs = torch.softmax(logits, dim=-1)
-                log_probs = torch.log(probs + 1e-10)
-                entropy = -(probs * log_probs).sum(dim=-1).mean()
-                policy_entropies.append(entropy)
-            summary_writer.add_scalar('metrics/policy_entropy', torch.mean(torch.stack(policy_entropies)).detach().cpu().item(), train_step)
+            summary_writer.add_scalar('metrics/policy_entropy', mean_entropy.detach().cpu().item(), train_step)
 
             value_mae = torch.mean(torch.abs(torch.squeeze(output["value"]) - target_value[:, 0]))
             summary_writer.add_scalar('metrics/value_mae', value_mae.detach().cpu().item(), train_step)

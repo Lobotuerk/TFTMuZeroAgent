@@ -193,6 +193,14 @@ class TFTState(MCTS_StateBase):
         
         # Cache for actions to avoid redundant generation
         self._cached_actions = None
+        self._occupied_slots = None
+        if self.is_raw_observation and self.observation is not None:
+            raw_t = self.observation.get('tensor') if isinstance(self.observation, dict) else self.observation
+            if isinstance(raw_t, np.ndarray) and raw_t.size >= 4514:
+                flat = raw_t.flatten()
+                board_occ = np.any(flat[:3416].reshape(28, 122) != 0, axis=1)
+                bench_occ = np.any(flat[3416:4514].reshape(9, 122) != 0, axis=1)
+                self._occupied_slots = np.concatenate([board_occ, bench_occ])
         
         if self.observation is not None:
             self._initialize_state(self.observation, is_raw_observation, precomputed)
@@ -309,14 +317,24 @@ class TFTState(MCTS_StateBase):
 
         type_valid = type_mask[types]
         is_move = (types == 1)
-        is_buy_or_sell = (types == 2) | (types == 3)
-        other = ~is_move & ~is_buy_or_sell
+        is_buy = (types == 2)
+        is_sell = (types == 3)
+        other = ~is_move & ~is_buy & ~is_sell
 
-        valid = type_valid & (
-            (is_move & t1_mask[t1s] & t2_mask[t2s]) |
-            (is_buy_or_sell & t1_mask[t1s]) |
-            other
-        )
+        if self._occupied_slots is not None:
+            occ_mask = self._occupied_slots[t1s]
+            valid = type_valid & (
+                (is_move & occ_mask & t2_mask[t2s]) |
+                (is_sell & occ_mask) |
+                (is_buy & t1_mask[t1s]) |
+                other
+            )
+        else:
+            valid = type_valid & (
+                (is_move & t1_mask[t1s] & t2_mask[t2s]) |
+                ((is_buy | is_sell) & t1_mask[t1s]) |
+                other
+            )
 
         valid_indices = np.flatnonzero(valid)
         if len(valid_indices) == 0:
@@ -388,7 +406,7 @@ class TFTState(MCTS_StateBase):
         elif hs is not None:
             hs = hs.copy()
             
-        return TFTState(
+        cloned = TFTState(
             observation=hs if hs is not None else self.observation,
             mask=self.mask.copy() if self.mask is not None else None,
             network=self.network,
@@ -397,6 +415,8 @@ class TFTState(MCTS_StateBase):
             round_num=self.round_num,
             batch_queue=self.batch_queue
         )
+        cloned._occupied_slots = self._occupied_slots
+        return cloned
 
     def get_action_probabilities(self, moves: Optional[List[TFTMove]] = None) -> List[float]:
         if moves is None:

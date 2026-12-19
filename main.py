@@ -512,12 +512,32 @@ async def local_mode(args):
         )
         print("[Local] Resumed weights from ./checkpoint/model_1hour_trained.pth")
 
+    # Initialize League Checkpoint Pool for Prioritized Fictitious Self-Play
+    os.makedirs("./checkpoint/league", exist_ok=True)
+    import glob, shutil
+    for seed_ckpt in ["./checkpoint/current_1000", "./checkpoint/current_2000", "./checkpoint/model_1hour_trained.pth"]:
+        if os.path.isfile(seed_ckpt):
+            dest = f"./checkpoint/league/{os.path.basename(seed_ckpt)}.pth"
+            if not os.path.isfile(dest):
+                shutil.copy(seed_ckpt, dest)
+
+    league_agent = MuZeroAgent(
+        agent_name="League_Champion",
+        training=False,
+        simulations=config.COLLECTION_SIMULATIONS,
+    )
+    league_ckpts = glob.glob("./checkpoint/league/*.pth")
+    if league_ckpts:
+        chosen = random.choice(league_ckpts)
+        league_agent.load_weights_from_state_dict(torch.load(chosen, map_location="cuda" if torch.cuda.is_available() else "cpu"))
+        print(f"[League] Initialized League Champion opponent with: {chosen}")
+
     collection_configs = [
-        (orch.current_model, 2),
-        (RandomAgent("Random"), 2),
-        (CultistAgent(), 2),
-        (DivineAgent(), 1),
-        (WarlordAgent(), 1),
+        (orch.current_model, 2),       # Active learning agents
+        (league_agent, 2),             # Historical tournament champions (self-play arms race!)
+        (CultistAgent(), 1),           # Scripted Galio synergy
+        (DivineAgent(), 1),            # Scripted Divine synergy
+        (RandomAgent("Random"), 2),    # Exploratory baseline
     ]
     orch.agent_manager, _ = create_custom_agent_setup(collection_configs)
     num_workers = cfg.concurrent_games if cfg.concurrent_games > 0 else 4
@@ -614,9 +634,19 @@ async def local_mode(args):
                         if er.agent_mapping.get(pid) is orch.current_model:
                             orch.summary_writer.add_scalar("evaluation/placement", place, orch.training_step)
                             print(f"  >>> Step {orch.training_step} Tournament Placement: #{place} of 8", flush=True)
+                            if place <= 3:
+                                champ_path = f"./checkpoint/league/champ_step_{orch.training_step}_rank{place}.pth"
+                                torch.save(orch.current_model.model.state_dict(), champ_path)
+                                print(f"[League] Promoted new champion to league pool: {champ_path}", flush=True)
                 eval_mgr.shutdown()
                 eval_env_mgr.stop()
                 orch.current_model.set_training(True)
+
+                league_ckpts = glob.glob("./checkpoint/league/*.pth")
+                if league_ckpts:
+                    chosen = random.choice(league_ckpts)
+                    league_agent.load_weights_from_state_dict(torch.load(chosen, map_location="cuda" if torch.cuda.is_available() else "cpu"))
+                    print(f"[League] Active league opponent updated to: {chosen}", flush=True)
 
     except KeyboardInterrupt:
         print("\n[Local] Training interrupted by user.")
