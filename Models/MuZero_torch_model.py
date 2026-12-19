@@ -294,10 +294,25 @@ class PredNetwork(torch.nn.Module):
             self.relu,
             torch.nn.Linear(layer_sizes[-1], 1)
         )
-        self.policy_head = torch.nn.Sequential(
-            torch.nn.Linear(layer_sizes[-1], layer_sizes[-1]),
+
+        # Autoregressive action heads conditioned on action type context
+        h_last = layer_sizes[-1]
+        self.type_head = torch.nn.Sequential(
+            torch.nn.Linear(h_last, h_last),
             self.relu,
-            torch.nn.Linear(layer_sizes[-1], config.ACTION_CONCAT_SIZE)
+            torch.nn.Linear(h_last, config.ACTION_DIM[0])  # 7 action types
+        )
+        self.type_proj = torch.nn.Linear(config.ACTION_DIM[0], 64, bias=False)
+
+        self.target1_head = torch.nn.Sequential(
+            torch.nn.Linear(h_last + 64, h_last),
+            self.relu,
+            torch.nn.Linear(h_last, config.ACTION_DIM[1])  # 37 targets
+        )
+        self.target2_head = torch.nn.Sequential(
+            torch.nn.Linear(h_last + 64, h_last),
+            self.relu,
+            torch.nn.Linear(h_last, config.ACTION_DIM[2])  # 37 targets
         )
 
     def forward(self, x):
@@ -307,9 +322,21 @@ class PredNetwork(torch.nn.Module):
             x = self.res_lns[i](self.res_layers[i](x))
             x = self.relu(x) + residual
 
-        policy = self.policy_head(x)
         value = self.value_head(x)
 
+        # 1. Action type prediction
+        type_logits = self.type_head(x)
+
+        # 2. Differentiable action type context projection
+        type_probs = torch.softmax(type_logits, dim=-1)
+        type_ctx = self.type_proj(type_probs)
+
+        # 3. Type-conditioned argument predictions
+        cond_x = torch.cat([x, type_ctx], dim=-1)
+        t1_logits = self.target1_head(cond_x)
+        t2_logits = self.target2_head(cond_x)
+
+        policy = torch.cat([type_logits, t1_logits, t2_logits], dim=-1)
         return policy, value
 
     def __call__(self, x):

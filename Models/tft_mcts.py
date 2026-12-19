@@ -427,36 +427,80 @@ class TFTState(MCTS_StateBase):
             return [1.0 / len(moves)] * len(moves)
 
         # Split policy into 3 independent softmax distributions per ACTION_DIM
-        dims = config.ACTION_DIM
-        blocks = np.split(np.asarray(self.policy, dtype=np.float64), np.cumsum(dims[:-1]))
-        block_probs = []
-        for block in blocks:
-            b = block - np.max(block)
-            exp_b = np.exp(b)
-            block_probs.append(exp_b / np.sum(exp_b))
+        dims = config.ACTION_DIM  # [7, 37, 37]
+        policy_arr = np.array(self.policy, dtype=np.float64, copy=True)
+        blocks = np.split(policy_arr, np.cumsum(dims[:-1]))
+        type_logits, t1_logits, t2_logits = [np.copy(b) for b in blocks]
 
-        # Apply mask to zero out probabilities for invalid action dimensions
+        # Extract masks
         if self.mask is not None and len(self.mask) == sum(dims):
-            mask_blocks = np.split(np.asarray(self.mask, dtype=bool), np.cumsum(dims[:-1]))
-            for j in range(3):
-                block_probs[j][~mask_blocks[j]] = 0.0
-                block_sum = block_probs[j].sum()
-                if block_sum > 0:
-                    block_probs[j] /= block_sum
+            type_mask = np.array(self.mask[:dims[0]], dtype=bool, copy=True)
+            t1_mask = np.array(self.mask[dims[0]:dims[0] + dims[1]], dtype=bool, copy=True)
+            t2_mask = np.array(self.mask[dims[0] + dims[1]:], dtype=bool, copy=True)
+        else:
+            type_mask = np.ones(dims[0], dtype=bool)
+            t1_mask = np.ones(dims[1], dtype=bool)
+            t2_mask = np.ones(dims[2], dtype=bool)
 
-        # Compute joint probability for each move
+        def _masked_softmax(logits, mask):
+            l = np.array(logits, dtype=np.float64, copy=True)
+            if mask is not None and len(mask) == len(l):
+                l = np.where(mask, l, -1e9)
+            max_l = np.max(l)
+            if max_l < -1e8:
+                p = np.zeros_like(l)
+                valid_cnt = np.sum(mask) if mask is not None else len(l)
+                if mask is not None and valid_cnt > 0:
+                    p[mask] = 1.0 / valid_cnt
+                else:
+                    p[:] = 1.0 / len(l)
+                return p
+            exp_l = np.exp(l - max_l)
+            if mask is not None and len(mask) == len(l):
+                exp_l = np.where(mask, exp_l, 0.0)
+            sum_exp = np.sum(exp_l)
+            return exp_l / sum_exp if sum_exp > 0 else np.ones_like(l) / len(l)
+
+        type_probs = _masked_softmax(type_logits, type_mask)
+
+        # Shop buy distribution: conditioned on shop slots 0..4
+        shop_mask = np.zeros(dims[1], dtype=bool)
+        shop_mask[:5] = t1_mask[:5]
+        buy_probs = _masked_softmax(t1_logits, shop_mask)
+
+        # Unit sell / move source distribution: conditioned on real occupied slots
+        unit_probs = _masked_softmax(t1_logits, t1_mask)
+
+        # Move destination distribution: conditioned on destination tiles
+        dest_probs = _masked_softmax(t2_logits, t2_mask)
+
         scores = np.zeros(len(moves), dtype=np.float64)
         for i, move in enumerate(moves):
-            env_action = move.to_env_action()
-            prob = 1.0
-            for j in range(3):
-                idx = int(env_action[j])
-                if 0 <= idx < dims[j]:
-                    prob *= block_probs[j][idx]
-                else:
-                    prob = 0.0
-                    break
-            scores[i] = prob
+            action = move.to_env_action()
+            a_type, t1, t2 = int(action[0]), int(action[1]), int(action[2])
+
+            p_type = type_probs[a_type] if 0 <= a_type < dims[0] else 0.0
+
+            if a_type in (0, 4, 5):
+                # Pass, Reroll, Level: no target parameters required!
+                scores[i] = p_type
+            elif a_type == 2:
+                # Buy: P(Buy) * P(ShopSlot | Buy)
+                p_shop = buy_probs[t1] if 0 <= t1 < 5 else 0.0
+                scores[i] = p_type * p_shop
+            elif a_type == 3:
+                # Sell: P(Sell) * P(UnitSlot | Sell)
+                p_unit = unit_probs[t1] if 0 <= t1 < dims[1] else 0.0
+                scores[i] = p_type * p_unit
+            elif a_type == 1:
+                # Move: P(Move) * P(Src | Move) * P(Dst | Move, Src)
+                p_src = unit_probs[t1] if 0 <= t1 < dims[1] else 0.0
+                p_dst = dest_probs[t2] if 0 <= t2 < dims[2] else 0.0
+                scores[i] = p_type * p_src * p_dst
+            else:
+                p_t1 = t1_mask[t1] if 0 <= t1 < dims[1] else 0.0
+                p_t2 = t2_mask[t2] if 0 <= t2 < dims[2] else 0.0
+                scores[i] = p_type * p_t1 * p_t2
 
         total = scores.sum()
         if total > 0:

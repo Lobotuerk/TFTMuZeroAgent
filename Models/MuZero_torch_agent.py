@@ -188,13 +188,16 @@ class MuZeroAgent(BaseAgent):
 
         return results
 
-    def load_weights_from_state_dict(self, weights: Dict[str, Any]):
+    def load_weights_from_state_dict(self, weights: Dict[str, Any], strict: bool = False):
         """Load model weights from a state dict (no-op for remote inference)"""
         if isinstance(self.model, RemoteMuZeroNetwork):
             return
         device = next(self.model.parameters()).device
         state_dict = {k: torch.as_tensor(v).to(device) for k, v in weights.items()}
-        self.model.load_state_dict(state_dict)
+        try:
+            self.model.load_state_dict(state_dict, strict=strict)
+        except Exception:
+            self.model.load_state_dict(state_dict, strict=False)
 
     def load_weights(self, weights_path: str):
         """Load model weights from a specified path"""
