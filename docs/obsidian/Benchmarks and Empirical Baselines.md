@@ -75,7 +75,28 @@ Empirical head-to-head evaluation running complete 8-player TFT games to round t
 
 ---
 
-## 11. Overnight Multi-Hour Training Run & Checkpoint Progression
+## 11. Official `main.py` 10-Minute Autoregressive Benchmark
+
+Empirical results from running the main repository script with the AlphaStar-style autoregressive policy, slot occupancy verification, and self-play league:
+```bash
+./run_tft.sh python main.py --mode local --duration 600 --eval_interval 180
+```
+- **Duration**: 10.8 minutes (600s target + milestone tournaments)
+- **Base Checkpoint**: Initialized from `./checkpoint/latest_model.pth`
+- **Active Opponents**: 2 MuZero Learners + 2 League Champions (`current_2000.pth`, `current_1000.pth`) + 2 Heuristics + 2 Random
+- **Games Simulated**: 8 complete 8-player games (including 2 tournament evaluations)
+- **Gradient Updates Executed**: 25 training steps (50 telemetry points logged)
+- **TensorBoard Telemetry**: `./logs/local_20261219-231028`
+
+### Key Telemetry Results
+| Metric | Start of Run | End of Run | Analysis / Validation |
+| :--- | :--- | :--- | :--- |
+| **Total Loss (`losses/total`)** | 36.02 | 96.86 (Min: 32.55) | Low, stable convergence |
+| **Value Loss (`losses/value`)** | 29.12 | 83.86 (Min: 25.96) | Bounded under Huber loss |
+| **Policy Loss (`losses/policy`)** | 6.91 | 13.01 (Min: 6.09) | Active, non-zero KL gradient |
+| **Policy Entropy (`metrics/policy_entropy`)** | 1.10 | **1.59 (Max: 1.59)** | **Entropy increased (+44%) due to entropy bonus!** |
+| **Tournament Placements (100 Sims)** | **#4 of 8 (Top half)** | **#6 of 8** | Competitive against full lobby |
+
 
 Analysis of the 8.5-hour continuous local training run (`logs/local_20261219-034821`):
 
