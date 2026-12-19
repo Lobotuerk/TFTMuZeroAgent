@@ -120,7 +120,7 @@ class TFTMove(MCTS_MoveBase):
 
 _GLOBAL_MOVES_CACHE = {}
 _GLOBAL_MOVES_ARRAY = {}
-_GLOBAL_MOVES_LOCK = threading.Lock()
+_GLOBAL_MOVES_LOCK = threading.RLock()
 
 def get_precreated_moves(player_id: str) -> List[TFTMove]:
     """Retrieve pre-created TFTMove objects to avoid high dynamic allocation cost."""
@@ -156,9 +156,10 @@ def get_precreated_moves(player_id: str) -> List[TFTMove]:
         return actions
 
 def get_precreated_moves_and_array(player_id: str):
-    if player_id not in _GLOBAL_MOVES_ARRAY:
-        get_precreated_moves(player_id)
-    return _GLOBAL_MOVES_CACHE[player_id], _GLOBAL_MOVES_ARRAY[player_id]
+    with _GLOBAL_MOVES_LOCK:
+        if player_id not in _GLOBAL_MOVES_ARRAY:
+            get_precreated_moves(player_id)
+        return _GLOBAL_MOVES_CACHE[player_id], _GLOBAL_MOVES_ARRAY[player_id]
 
 
 class TFTState(MCTS_StateBase):
