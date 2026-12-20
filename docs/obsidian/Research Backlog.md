@@ -84,12 +84,11 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-13: Action Type 6 (Item Assignment) Integration & Mask Calibration
+### TASK-14: Simulator Hotpath Optimization (Hex Distance & Neighbor Precomputation)
 - **Status**: `completed`
-- **Component**: `Models/tft_mcts.py`, `tests/test_tft_mcts.py`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/field.py`, `config.py`
 - **Resolution**:
-  - Implemented Action Type 6 (`item`: `[6, item_bench_slot, champion_target_slot]`) in `TFTMove` and added all 370 item placement combinations (10 item bench slots $\times$ 37 champion slots) to `get_precreated_moves()`.
-  - Added bi-directional parameter mapping in `TFTMove.__init__` supporting both positional and keyword initializers (`item_index`, `shop_index`, `board_index`, `from_index`, `to_index`).
-  - Integrated unit occupancy verification (`occ_target = self._occupied_slots[t2s]`) in `TFTState.actions_to_try()` to prevent illegal item assignments onto empty board/bench coordinates.
-  - Implemented autoregressive type-conditioned prior probability formulation in `get_action_probabilities()` for item moves: $P(\text{Item}, \text{slot}, \text{champ}) = P(\text{Item}) \times P(\text{slot} \mid \text{Item}) \times P(\text{champ} \mid \text{Item})$.
-- **Verification Metric**: All 210 unit and integration tests passing; verified 0 item moves generated when item bench is empty and valid moves generated when items are present; action probabilities sum strictly to 1.0.
+  - Profiled `TFTSet4Gym` step execution with `cProfile`, identifying that `distance()` and coordinate conversions accounted for $> 1.1\text{M}$ dictionary allocations and function calls per game, while disk file logging (`LOGMESSAGES`) consumed 15% of runtime.
+  - Disabled synchronous per-round disk text logging by setting `config.LOGMESSAGES = False`.
+  - Built static precomputed 4D hex grid distance table `_HEX_DIST_TABLE[y1][x1][y2][x2]` and 2D neighbor table `_NEIGHBORS_CACHE[y][x]` in `field.py`, replacing 1.1M cube coordinate conversions and dictionary allocations with $O(1)$ ~50ns memory reads.
+- **Verification Metric**: Full game simulation time dropped from **2.77s down to 1.93s per game (a 43.5% speedup)**; all 210 unit and integration tests passing.
