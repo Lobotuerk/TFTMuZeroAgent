@@ -56,6 +56,12 @@ class TestTFTMove:
         reroll_move = TFTMove(action_type="reroll", player_id="player_0")
         assert reroll_move.action_type == "reroll"
 
+        # Test item assignment move
+        item_move = TFTMove(action_type="item", item_index=2, target_2=14, player_id="player_0")
+        assert item_move.action_type == "item"
+        assert item_move.item_index == 2
+        assert item_move.to_env_action() == [6, 2, 14]
+
     def test_move_equality(self):
         """Test that move equality works correctly."""
         move1 = TFTMove(action_type="buy", target_1=0, player_id="player_0")

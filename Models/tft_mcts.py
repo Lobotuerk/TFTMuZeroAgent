@@ -47,7 +47,7 @@ class TFTMove(MCTS_MoveBase):
     Supports both legacy string-based and modern 3D integer-based actions.
     """
     __slots__ = ['action_type', 'target_1', 'target_2', 'index', 'player_id', 
-                 'shop_index', 'board_index', 'from_index', 'to_index']
+                 'shop_index', 'board_index', 'from_index', 'to_index', 'item_index']
     
     def __init__(self, action_type: Union[int, str], target_1: int = 0, target_2: int = 0, 
                  index: int = 0, player_id: str = "player_0", **kwargs):
@@ -66,16 +66,33 @@ class TFTMove(MCTS_MoveBase):
         self.board_index = kwargs.get('board_index')
         self.from_index = kwargs.get('from_index')
         self.to_index = kwargs.get('to_index')
+        self.item_index = kwargs.get('item_index')
         
-        # Map parameters if they weren't provided but action_type suggests them
-        if self.shop_index is None and action_type in [2, "buy"]:
+        # Map parameters bi-directionally
+        if self.shop_index is not None and self.target_1 == 0 and self.shop_index != 0:
+            self.target_1 = self.shop_index
+        elif self.shop_index is None and action_type in [2, "buy"]:
             self.shop_index = target_1
-        if self.board_index is None and action_type in [3, "sell"]:
+
+        if self.board_index is not None and self.target_1 == 0 and self.board_index != 0:
+            self.target_1 = self.board_index
+        elif self.board_index is None and action_type in [3, "sell"]:
             self.board_index = target_1
-        if self.from_index is None and action_type in [1, "move"]:
+
+        if self.from_index is not None and self.target_1 == 0 and self.from_index != 0:
+            self.target_1 = self.from_index
+        elif self.from_index is None and action_type in [1, "move"]:
             self.from_index = target_1
-        if self.to_index is None and action_type in [1, "move"]:
+
+        if self.to_index is not None and self.target_2 == 0 and self.to_index != 0:
+            self.target_2 = self.to_index
+        elif self.to_index is None and action_type in [1, "move"]:
             self.to_index = target_2
+
+        if self.item_index is not None and self.target_1 == 0 and self.item_index != 0:
+            self.target_1 = self.item_index
+        elif self.item_index is None and action_type in [6, "item"]:
+            self.item_index = target_1
 
     def __eq__(self, other) -> bool:
         if not isinstance(other, TFTMove):
@@ -89,7 +106,8 @@ class TFTMove(MCTS_MoveBase):
                 self.shop_index == other.shop_index and
                 self.board_index == other.board_index and
                 self.from_index == other.from_index and
-                self.to_index == other.to_index)
+                self.to_index == other.to_index and
+                self.item_index == other.item_index)
     
     def sprint(self) -> str:
         """String representation of the move for PyMCTS."""
@@ -150,6 +168,11 @@ def get_precreated_moves(player_id: str) -> List[TFTMove]:
             for j in [0, 5, 10, 15, 20, 25, 30, 35]: # Sampled targets
                 if i != j:
                     actions.append(TFTMove(1, i, j, index=1, player_id=player_id))
+
+        # Item Assign (6): 10 item bench slots -> 37 champion slots (board 0-27, bench 28-36)
+        for i in range(10):
+            for j in range(37):
+                actions.append(TFTMove(6, i, j, index=6, player_id=player_id))
                     
         _GLOBAL_MOVES_CACHE[player_id] = actions
         _GLOBAL_MOVES_ARRAY[player_id] = np.array([m.to_env_action() for m in actions], dtype=np.int32)
@@ -320,20 +343,24 @@ class TFTState(MCTS_StateBase):
         is_move = (types == 1)
         is_buy = (types == 2)
         is_sell = (types == 3)
-        other = ~is_move & ~is_buy & ~is_sell
+        is_item = (types == 6)
+        other = ~is_move & ~is_buy & ~is_sell & ~is_item
 
-        if self._occupied_slots is not None:
+        if self._occupied_slots is not None and np.any(self._occupied_slots):
             occ_mask = self._occupied_slots[t1s]
+            occ_target = self._occupied_slots[t2s]
             valid = type_valid & (
                 (is_move & occ_mask & t2_mask[t2s]) |
                 (is_sell & occ_mask) |
                 (is_buy & t1_mask[t1s]) |
+                (is_item & t1_mask[t1s] & occ_target) |
                 other
             )
         else:
             valid = type_valid & (
                 (is_move & t1_mask[t1s] & t2_mask[t2s]) |
                 ((is_buy | is_sell) & t1_mask[t1s]) |
+                (is_item & t1_mask[t1s] & t2_mask[t2s]) |
                 other
             )
 
@@ -467,10 +494,15 @@ class TFTState(MCTS_StateBase):
         shop_mask[:5] = t1_mask[:5]
         buy_probs = _masked_softmax(t1_logits, shop_mask)
 
+        # Item bench distribution: conditioned on item bench slots 0..9
+        item_mask = np.zeros(dims[1], dtype=bool)
+        item_mask[:10] = t1_mask[:10]
+        item_probs = _masked_softmax(t1_logits, item_mask)
+
         # Unit sell / move source distribution: conditioned on real occupied slots
         unit_probs = _masked_softmax(t1_logits, t1_mask)
 
-        # Move destination distribution: conditioned on destination tiles
+        # Move / Item destination distribution: conditioned on destination tiles
         dest_probs = _masked_softmax(t2_logits, t2_mask)
 
         scores = np.zeros(len(moves), dtype=np.float64)
@@ -496,6 +528,11 @@ class TFTState(MCTS_StateBase):
                 p_src = unit_probs[t1] if 0 <= t1 < dims[1] else 0.0
                 p_dst = dest_probs[t2] if 0 <= t2 < dims[2] else 0.0
                 scores[i] = p_type * p_src * p_dst
+            elif a_type == 6:
+                # Item: P(Item) * P(ItemSlot | Item) * P(TargetChamp | Item, ItemSlot)
+                p_item = item_probs[t1] if 0 <= t1 < 10 else 0.0
+                p_dest = dest_probs[t2] if 0 <= t2 < dims[2] else 0.0
+                scores[i] = p_type * p_item * p_dest
             else:
                 p_t1 = t1_mask[t1] if 0 <= t1 < dims[1] else 0.0
                 p_t2 = t2_mask[t2] if 0 <= t2 < dims[2] else 0.0
