@@ -84,11 +84,11 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-10: Self-Play Historical League Pool (PFSP)
+### TASK-11: Value Normalization to [0, 1] & MCTS Logging Cleanup
 - **Status**: `completed`
-- **Component**: `main.py`
+- **Component**: `Models/replay_buffer.py`, `Models/tft_mcts.py`, `Models/agent_manager.py`, `MonteCarloTreeSearch`
 - **Resolution**:
-  - Established `./checkpoint/league/` seeded with historical champion checkpoints (`current_1000`, `current_2000`, `model_1hour_trained.pth`).
-  - Added dynamic rotation of league champions as opponents in the collection lobby.
-  - Automatic promotion: models achieving podium finishes (Rank $\le 3$) in milestone tournaments are automatically frozen and saved into the League Pool.
-- **Verification Metric**: Training lobby features 2 Active Learners, 2 Historical Champions, 2 Scripted Synergies, and 2 Random agents, creating an adaptive curriculum arms race.
+  - Normalized target returns in `ReplayBuffer._build_replay_set()` by dividing by `config.MAXIMUM_REWARD` ($250.0$), mapping all game returns strictly into $[0.0, 1.0]$ ($1.0$ for 1st, $0.0$ for 8th).
+  - Ensured `TFTState.rollout()` clips value predictions to $[0.0, 1.0]$, strictly satisfying the C++ PUCT win-probability contract (`mcts/include/state.h:29`).
+  - Wrapped verbose C++ MCTS debug and warning prints in `#ifdef DEBUG` and silenced inference timing spam in `agent_manager.py`.
+- **Verification Metric**: Training loss immediately stabilized down to ~17.3; terminal logs are clean and quiet; all 210 unit and integration tests passing.
