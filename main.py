@@ -601,9 +601,11 @@ async def local_mode(args):
                 loss_history.append(loss.item())
 
                 if orch.training_step % cfg.sync_steps == 0:
-                    orch.save_current_checkpoint()
                     torch.save(orch.current_model.model.state_dict(), "./checkpoint/latest_model.pth")
-                    print(f"[Local] Saved checkpoint step {orch.training_step}")
+
+                if orch.training_step % 1000 == 0:
+                    orch.save_current_checkpoint(max_keep=5)
+                    print(f"[Local] Saved milestone checkpoint step {orch.training_step}")
 
             now = time.time()
             if now - last_report_time >= 30:
@@ -638,6 +640,7 @@ async def local_mode(args):
                                 champ_path = f"./checkpoint/league/champ_step_{orch.training_step}_rank{place}.pth"
                                 torch.save(orch.current_model.model.state_dict(), champ_path)
                                 print(f"[League] Promoted new champion to league pool: {champ_path}", flush=True)
+                                orch._prune_checkpoints("./checkpoint/league", "champ_*.pth", max_keep=8)
                 eval_mgr.shutdown()
                 eval_env_mgr.stop()
                 orch.current_model.set_training(True)

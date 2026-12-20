@@ -998,21 +998,46 @@ class TrainingOrchestrator:
 
         return {"current_placement": current_mean, "best_placement": best_mean}
 
-    def save_current_checkpoint(self) -> None:
-        """Save the current (actively-trained) model to disk."""
+    def save_current_checkpoint(self, max_keep: int = 5) -> None:
+        """Save the current (actively-trained) model to disk and prune older checkpoints."""
         os.makedirs("./checkpoint", exist_ok=True)
         path = f"./checkpoint/current_{self.training_step}"
         if self.current_model is not None:
             torch.save(self.current_model.model.state_dict(), path)
             print(f"Current checkpoint saved at step {self.training_step}")
+            self._prune_checkpoints("./checkpoint", "current_*", max_keep=max_keep)
 
-    def save_best_checkpoint(self) -> None:
-        """Save the best model to disk (only called when it improves)."""
+    def save_best_checkpoint(self, max_keep: int = 5) -> None:
+        """Save the best model to disk and prune older best checkpoints."""
         os.makedirs("./checkpoint", exist_ok=True)
         path = f"./checkpoint/best_{self.training_step}"
         if self.best_model is not None:
             torch.save(self.best_model.model.state_dict(), path)
             print(f"Best checkpoint saved at step {self.training_step}")
+            self._prune_checkpoints("./checkpoint", "best_*", max_keep=max_keep)
+
+    @staticmethod
+    def _prune_checkpoints(directory: str, pattern: str, max_keep: int = 5) -> None:
+        """Keep only the latest max_keep checkpoints matching pattern to prevent disk overflow."""
+        import glob
+        files = glob.glob(os.path.join(directory, pattern))
+        valid_files = []
+        for f in files:
+            base = os.path.basename(f)
+            parts = base.split("_")
+            if len(parts) >= 2 and parts[-1].isdigit():
+                valid_files.append((int(parts[-1]), f))
+            else:
+                valid_files.append((os.path.getmtime(f), f))
+
+        valid_files.sort(key=lambda x: x[0])
+        if len(valid_files) > max_keep:
+            to_remove = valid_files[:-max_keep]
+            for _, fpath in to_remove:
+                try:
+                    os.remove(fpath)
+                except OSError:
+                    pass
 
     def load_checkpoint(self, step: int) -> bool:
         best_path = f"./checkpoint/best_{step}"
