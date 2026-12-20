@@ -567,7 +567,7 @@ async def local_mode(args):
                 print(f"\n[Local] Reached target duration of {duration}s. Wrapping up...")
                 break
 
-            cycle_games = min(num_workers, 2)
+            cycle_games = num_workers
             results = await orch.env_manager.run_fixed_games(orch.agent_manager, cycle_games)
             games_completed += len(results)
 
