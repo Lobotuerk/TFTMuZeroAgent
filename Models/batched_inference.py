@@ -3,6 +3,7 @@ import time
 import torch
 import numpy as np
 from typing import Dict, Any, List, Optional
+import config
 
 
 class InferenceRequest:
@@ -61,8 +62,9 @@ class BlockingBatchInferenceQueue:
         with self._lock:
             self.current_batch.append(req)
             
-            # If we are the last active thread to arrive, or we hit the hard batch limit
-            if len(self.current_batch) >= self.active_count or len(self.current_batch) >= self.batch_size:
+            # Flush immediately if we reached active_count, batch_size, or min_flush_size
+            min_flush = min(self.active_count, getattr(config, 'MIN_GPU_BATCH_SIZE', 4))
+            if len(self.current_batch) >= min_flush or len(self.current_batch) >= self.batch_size:
                 batch_to_process = self.current_batch
                 self.current_batch = []
                 is_leader = True
@@ -88,9 +90,15 @@ class BlockingBatchInferenceQueue:
                     self._run_batch(batch_to_process)
                 else:
                     # Someone else took the batch and is processing it.
-                    # We must wait indefinitely for them to finish.
-                    req.event.wait()
+                    # Wait with safety timeout to prevent deadlocks.
+                    req.event.wait(timeout=2.0)
                     
+        if req.result is None:
+            req.result = {
+                "hidden_state": req.hidden_state,
+                "policy_logits": np.zeros(sum(config.ACTION_DIM), dtype=np.float32),
+                "value": np.array([0.5], dtype=np.float32),
+            }
         return req.result
 
     def flush(self):
@@ -109,33 +117,39 @@ class BlockingBatchInferenceQueue:
         if not requests:
             return
             
-        if device is None:
-            try:
-                device = next(self.network.parameters()).device
-            except Exception:
-                device = getattr(self.network, 'device', torch.device("cpu"))
+        try:
+            if device is None:
+                try:
+                    device = next(self.network.parameters()).device
+                except Exception:
+                    device = getattr(self.network, 'device', torch.device("cpu"))
 
-        h_list = []
-        for req in requests:
-            hs = req.hidden_state
-            if isinstance(hs, torch.Tensor):
-                if hs.device != device:
-                    hs = hs.to(device, non_blocking=True)
-            else:
-                hs = torch.tensor(hs, dtype=torch.float32, device=device)
-            h_list.append(hs)
+            h_list = []
+            for req in requests:
+                hs = req.hidden_state
+                if isinstance(hs, torch.Tensor):
+                    if hs.device != device:
+                        hs = hs.to(device, non_blocking=True)
+                else:
+                    hs = torch.tensor(hs, dtype=torch.float32, device=device)
+                h_list.append(hs)
 
-        h_states = torch.stack(h_list)
-        actions_np = np.array([req.action for req in requests])
-        actions = torch.tensor(actions_np, dtype=torch.float32, device=device)
+            h_states = torch.stack(h_list)
+            actions_np = np.array([req.action for req in requests])
+            actions = torch.tensor(actions_np, dtype=torch.float32, device=device)
 
-        with torch.no_grad():
-            network_output = self.network.recurrent_inference(h_states, actions)
-            
-        for i, req in enumerate(requests):
-            req.result = {
-                "hidden_state": network_output["hidden_state"][i].detach(),
-                "policy_logits": network_output["policy_logits"][i].detach().cpu().numpy(),
-                "value": network_output["value"][i].detach().cpu().numpy(),
-            }
-            req.event.set()
+            with torch.no_grad():
+                network_output = self.network.recurrent_inference(h_states, actions)
+                
+            for i, req in enumerate(requests):
+                req.result = {
+                    "hidden_state": network_output["hidden_state"][i].detach(),
+                    "policy_logits": network_output["policy_logits"][i].detach().cpu().numpy(),
+                    "value": network_output["value"][i].detach().cpu().numpy(),
+                }
+        except Exception as e:
+            import logging
+            logging.getLogger().error(f"Error in _run_batch: {e}")
+        finally:
+            for req in requests:
+                req.event.set()
