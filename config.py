@@ -65,7 +65,7 @@ COMBAT_BUFFER_PATH = './data/combats/'
 RESULTS_PATH = './Checkpoints'
 
 LOG_COMBAT = False
-LOGMESSAGES = True
+LOGMESSAGES = False
 
 BATCHED_INFERENCE_THRESHOLD = 64
 
