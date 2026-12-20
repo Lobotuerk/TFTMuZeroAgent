@@ -84,11 +84,12 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-15: Exact Item Bench Occupancy Extraction (1-to-1 Item Action Filtering)
+### TASK-16: Canonical Policy-to-Action Enhancements (Visit Count, Action Gating, PCR, Entity Attention)
 - **Status**: `completed`
-- **Component**: `Models/tft_mcts.py`, `tests/test_tft_mcts.py`
+- **Component**: `MonteCarloTreeSearch`, `Models/MCTS_torch.py`, `Models/MuZero_torch_trainer.py`, `Models/MuZero_torch_agent.py`, `Models/MuZero_torch_model.py`, `config.py`
 - **Resolution**:
-  - Identified that the 37-dim Param1 action mask shared indices between board units ($0 \dots 27$) and item bench slots ($0 \dots 9$). When a unit was on board slot $0$, index $7$ was marked active, causing item bench slot $0$ to be treated as valid across all item permutations even when empty.
-  - Extracted ground-truth item bench occupancy directly from the raw observation tensor slice `[4514:4754]` (`bench_items`, shape $(10, 24)$) as `self._items_on_bench`.
-  - Conditioned item move filtering on both `self._items_on_bench[t1s]` and `self._occupied_slots[t2s]`, guaranteeing that exactly $(\text{num\_items} \times \text{num\_units})$ valid item placement moves are generated.
-- **Verification Metric**: With 1 item and 1 unit, exactly 1 valid move `[6, 0, 0]` is generated; with 2 items and 2 units, exactly 4 moves are generated; all 211 unit and integration tests passing.
+  - **Visit Count Action Selection (P0)**: Replaced C++ single-visit $\arg\max Q(s, a)$ blunders with `select_most_visited_child()` in `mcts_python.cpp`. In `MCTS_torch.py`, actions are now selected according to visit counts ($\pi(a) \propto N(s, a)$ sampling during training, $\arg\max N(s, a)$ during evaluation).
+  - **Action-Gated Policy Loss Masking (P1)**: Implemented Huang & Ontañón (2022) target head gating in `MuZero_torch_trainer.py`. Target 1 & 2 cross-entropy losses are masked to zero on turns where the target action type has no arguments (`Pass`, `Reroll`, `Level`), eliminating gradient distortion.
+  - **Playout Cap Randomization (P2)**: Added KataGo-style PCR in `config.py` and `MuZero_torch_agent.py` (75% turns at 4 simulations for rapid collection, 25% turns at 32 simulations for tactical evaluation).
+  - **Entity-Aware Spatial Coordinate Attention (P3)**: Enhanced `PredNetwork` in `MuZero_torch_model.py` with 37 learned spatial slot embeddings and query-key dot-product attention projections, allowing positioning knowledge to generalize across hex grid locations.
+- **Verification Metric**: All 211 unit and integration tests passing; C++ extension rebuilt cleanly; live training confirmed active with loss convergence around ~61.5.
