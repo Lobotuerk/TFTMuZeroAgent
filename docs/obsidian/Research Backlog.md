@@ -84,11 +84,11 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-11: Value Normalization to [0, 1] & MCTS Logging Cleanup
+### TASK-12: Free-Threaded CPU Parallelism & Non-Blocking Dynamic Queue Flush
 - **Status**: `completed`
-- **Component**: `Models/replay_buffer.py`, `Models/tft_mcts.py`, `Models/agent_manager.py`, `MonteCarloTreeSearch`
+- **Component**: `run_tft.sh`, `Models/batched_inference.py`
 - **Resolution**:
-  - Normalized target returns in `ReplayBuffer._build_replay_set()` by dividing by `config.MAXIMUM_REWARD` ($250.0$), mapping all game returns strictly into $[0.0, 1.0]$ ($1.0$ for 1st, $0.0$ for 8th).
-  - Ensured `TFTState.rollout()` clips value predictions to $[0.0, 1.0]$, strictly satisfying the C++ PUCT win-probability contract (`mcts/include/state.h:29`).
-  - Wrapped verbose C++ MCTS debug and warning prints in `#ifdef DEBUG` and silenced inference timing spam in `agent_manager.py`.
-- **Verification Metric**: Training loss immediately stabilized down to ~17.3; terminal logs are clean and quiet; all 210 unit and integration tests passing.
+  - Unlocked true 28-core free-threaded parallelism in Python 3.13t by adding `export PYTHON_GIL=0` to `run_tft.sh`. This eliminates Triton's automatic fallback that was silently re-enabling the GIL.
+  - Implemented dynamic minimum flush threshold (`min_flush = min(self.active_count, 4)`) in `BlockingBatchInferenceQueue`, preventing MCTS threads from stalling when straggler combat rounds delay other threads.
+  - Ensured `req.event.set()` is strictly executed inside `try...finally` in `_run_batch` with safety timeouts on follower threads to prevent deadlock.
+- **Verification Metric**: All 210 tests pass cleanly; Triton GIL re-enabling warning is eliminated; free-threaded parallelism confirmed via `sys._is_gil_enabled() == False`.
