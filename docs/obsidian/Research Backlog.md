@@ -84,12 +84,11 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-19: Decision Visualizer & Replay Scrubber (Phase 1 Engine & Web UI)
+### TASK-20: Visualizer Phase 2 & 5 (Tournament Auto-Recorder & Live Play Arena)
 - **Status**: `completed`
-- **Component**: `ui/engine.py`, `ui/server.py`, `ui/index.html`, `tests/test_ui_engine.py`
+- **Component**: `main.py`, `training_orchestrator.py`, `ui/engine.py`, `ui/server.py`, `ui/index.html`, `tests/test_ui_engine.py`
 - **Resolution**:
-  - Authored comprehensive architectural roadmap in `docs/obsidian/TFT Simulator Decision and Replay UI Design.md`.
-  - Built pure-Python decision state serialization in `ui/engine.py`: serializes full player board ($4 \times 7$ hexes with cost, stars, and items), 9-slot unit bench, 10-slot item bench, 5-card shop, active synergies, and lobby scoreboard.
-  - Implemented `ReplaySession` supporting instant scrubbing across recorded game trajectories.
-  - Built zero-dependency `ThreadingHTTPServer` REST API in `ui/server.py` and dark-themed single-page browser dashboard in `ui/index.html`.
-- **Verification Metric**: Tested native HTTP 200 response on `http://localhost:8000`; loaded and scrubbed `replays/demo_game.json`; all 214 unit and integration tests passing.
+  - **Phase 2 (Trajectory Auto-Saver)**: Added `record_trajectory_path` to `_GameWorker.run_game()` in `training_orchestrator.py`. Every milestone tournament evaluation match in `main.py` is now automatically recorded via `GameRecorder` and saved directly to `./replays/tournament_step_<step>_rank<place>.json`, making top-podium agent games instantly selectable in the visualizer dropdown.
+  - **Phase 5 (Interactive Human vs. Agent Arena)**: Built `LiveGameSession` in `ui/engine.py` and REST endpoints `POST /api/live/reset` and `POST /api/live/action` in `ui/server.py`.
+  - **Frontend Live Controls**: Added a "Mode: Interactive Live Play" toggle in `ui/index.html` with click-to-buy shop cards, Reroll, Buy XP, Pass / End Turn buttons, and keyboard hotkeys (`1-5` for shop cards, `D` to reroll, `F` to buy XP, `Space` to end turn).
+- **Verification Metric**: Verified live human action execution via API; all 215 unit and integration tests passing.
