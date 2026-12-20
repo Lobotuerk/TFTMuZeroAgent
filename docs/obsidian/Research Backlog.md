@@ -84,11 +84,12 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-12: Free-Threaded CPU Parallelism & Non-Blocking Dynamic Queue Flush
+### TASK-13: Action Type 6 (Item Assignment) Integration & Mask Calibration
 - **Status**: `completed`
-- **Component**: `run_tft.sh`, `Models/batched_inference.py`
+- **Component**: `Models/tft_mcts.py`, `tests/test_tft_mcts.py`
 - **Resolution**:
-  - Unlocked true 28-core free-threaded parallelism in Python 3.13t by adding `export PYTHON_GIL=0` to `run_tft.sh`. This eliminates Triton's automatic fallback that was silently re-enabling the GIL.
-  - Implemented dynamic minimum flush threshold (`min_flush = min(self.active_count, 4)`) in `BlockingBatchInferenceQueue`, preventing MCTS threads from stalling when straggler combat rounds delay other threads.
-  - Ensured `req.event.set()` is strictly executed inside `try...finally` in `_run_batch` with safety timeouts on follower threads to prevent deadlock.
-- **Verification Metric**: All 210 tests pass cleanly; Triton GIL re-enabling warning is eliminated; free-threaded parallelism confirmed via `sys._is_gil_enabled() == False`.
+  - Implemented Action Type 6 (`item`: `[6, item_bench_slot, champion_target_slot]`) in `TFTMove` and added all 370 item placement combinations (10 item bench slots $\times$ 37 champion slots) to `get_precreated_moves()`.
+  - Added bi-directional parameter mapping in `TFTMove.__init__` supporting both positional and keyword initializers (`item_index`, `shop_index`, `board_index`, `from_index`, `to_index`).
+  - Integrated unit occupancy verification (`occ_target = self._occupied_slots[t2s]`) in `TFTState.actions_to_try()` to prevent illegal item assignments onto empty board/bench coordinates.
+  - Implemented autoregressive type-conditioned prior probability formulation in `get_action_probabilities()` for item moves: $P(\text{Item}, \text{slot}, \text{champ}) = P(\text{Item}) \times P(\text{slot} \mid \text{Item}) \times P(\text{champ} \mid \text{Item})$.
+- **Verification Metric**: All 210 unit and integration tests passing; verified 0 item moves generated when item bench is empty and valid moves generated when items are present; action probabilities sum strictly to 1.0.
