@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>TFT Set 4 – Decision & Replay Visualizer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    :root {
+      --bg-dark: #0f1218;
+      --bg-panel: #161b24;
+      --bg-card: #202736;
+      --text-main: #f0f4fc;
+      --text-muted: #8b9bb4;
+      --accent: #4c82fb;
+      --accent-gold: #f39c12;
+      --cost-1: #95a5a6;
+      --cost-2: #2ecc71;
+      --cost-3: #3498db;
+      --cost-4: #9b59b6;
+      --cost-5: #f1c40f;
+      --tier-0: #555;
+      --tier-1: #cd7f32;
+      --tier-2: #c0c0c0;
+      --tier-3: #ffd700;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { background-color: var(--bg-dark); color: var(--text-main); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+    /* Header */
+    header { background: var(--bg-panel); padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #222c3c; flex-shrink: 0; }
+    .brand { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.5px; display: flex; align-items: center; gap: 10px; }
+    .brand span { color: var(--accent-gold); }
+    .header-controls { display: flex; align-items: center; gap: 15px; font-size: 0.85rem; }
+    select { background: var(--bg-card); color: var(--text-main); border: 1px solid #334155; padding: 5px 10px; border-radius: 4px; outline: none; cursor: pointer; }
+
+    /* Main Layout */
+    .app-body { display: grid; grid-template-columns: 240px 1fr 260px; flex: 1; overflow: hidden; }
+
+    /* Sidebar: Synergies & Player Info */
+    .sidebar-left { background: var(--bg-panel); border-right: 1px solid #222c3c; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; }
+    .player-vitals { background: var(--bg-card); padding: 12px; border-radius: 8px; border: 1px solid #2b3648; display: flex; flex-direction: column; gap: 8px; }
+    .vital-row { display: flex; justify-content: space-between; font-size: 0.9rem; }
+    .vital-val { font-weight: 700; color: var(--accent-gold); }
+    .hp-bar-outer { width: 100%; height: 8px; background: #222; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+    .hp-bar-inner { height: 100%; background: #2ecc71; transition: width 0.3s ease; }
+
+    .section-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px; margin-bottom: 8px; }
+    .synergies-list { display: flex; flex-direction: column; gap: 6px; }
+    .synergy-badge { display: flex; align-items: center; justify-content: space-between; background: var(--bg-card); padding: 6px 10px; border-radius: 6px; font-size: 0.8rem; border-left: 4px solid var(--tier-0); }
+    .synergy-badge.tier-1 { border-left-color: var(--tier-1); }
+    .synergy-badge.tier-2 { border-left-color: var(--tier-2); }
+    .synergy-badge.tier-3 { border-left-color: var(--tier-3); }
+
+    /* Center: Board & Benches */
+    .arena-center { display: flex; flex-direction: column; padding: 15px; gap: 12px; overflow-y: auto; justify-content: space-between; align-items: center; }
+
+    /* 4x7 Hex Board */
+    .board-container { display: flex; flex-direction: column; gap: 8px; align-items: center; background: #131822; padding: 15px 25px; border-radius: 12px; border: 1px solid #1e2636; }
+    .hex-row { display: flex; gap: 8px; }
+    .hex-row.offset { margin-left: 36px; }
+
+    .hex-slot { width: 72px; height: 72px; background: #1a212e; border: 1px dashed #2b384e; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; font-size: 0.75rem; text-align: center; transition: all 0.2s ease; }
+    .hex-slot.occupied { border-style: solid; background: var(--bg-card); box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
+    .hex-slot.cost-1 { border-color: var(--cost-1); }
+    .hex-slot.cost-2 { border-color: var(--cost-2); }
+    .hex-slot.cost-3 { border-color: var(--cost-3); }
+    .hex-slot.cost-4 { border-color: var(--cost-4); }
+    .hex-slot.cost-5 { border-color: var(--cost-5); }
+
+    .unit-stars { color: var(--accent-gold); font-size: 0.65rem; margin-bottom: 2px; }
+    .unit-name { font-weight: 600; text-transform: capitalize; font-size: 0.72rem; }
+    .unit-items { display: flex; gap: 2px; margin-top: 4px; }
+    .item-pip { width: 14px; height: 14px; background: #34495e; border-radius: 3px; font-size: 0.55rem; display: flex; align-items: center; justify-content: center; text-transform: uppercase; color: #fff; }
+
+    /* Champion Bench (9 Slots) */
+    .bench-container { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 680px; }
+    .bench-row { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
+    .bench-slot { height: 60px; background: #161b26; border: 1px dashed #283346; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.7rem; text-align: center; }
+    .bench-slot.occupied { border-style: solid; background: var(--bg-card); }
+
+    /* Item Bench (10 Slots) */
+    .item-bench-container { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 680px; }
+    .item-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
+    .item-slot { height: 38px; background: #141924; border: 1px solid #232c3d; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 0.65rem; color: #cbd5e1; text-align: center; padding: 2px; }
+    .item-slot.has-item { background: #1e293b; border-color: var(--accent); color: #fff; font-weight: 600; }
+
+    /* Shop Bar */
+    .shop-container { display: flex; gap: 8px; width: 100%; max-width: 680px; background: var(--bg-panel); padding: 10px; border-radius: 8px; border: 1px solid #222c3c; align-items: center; justify-content: space-between; }
+    .shop-buttons { display: flex; flex-direction: column; gap: 6px; }
+    .shop-btn { background: var(--bg-card); border: 1px solid #334155; color: var(--text-main); padding: 6px 12px; border-radius: 4px; font-size: 0.75rem; cursor: pointer; text-align: center; font-weight: 600; }
+    .shop-btn:hover { background: #2d3748; }
+    .shop-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: 1; margin-left: 10px; }
+    .shop-card { height: 58px; background: #131822; border-radius: 6px; border: 2px solid #2b3648; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 0.75rem; font-weight: 600; text-transform: capitalize; }
+    .shop-card.cost-1 { border-color: var(--cost-1); }
+    .shop-card.cost-2 { border-color: var(--cost-2); }
+    .shop-card.cost-3 { border-color: var(--cost-3); }
+    .shop-card.cost-4 { border-color: var(--cost-4); }
+    .shop-card.cost-5 { border-color: var(--cost-5); }
+    .shop-cost { font-size: 0.65rem; color: var(--text-muted); margin-top: 2px; }
+
+    /* Sidebar: Scoreboard & Player Switcher */
+    .sidebar-right { background: var(--bg-panel); border-left: 1px solid #222c3c; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .player-tab { display: flex; align-items: center; justify-content: space-between; background: var(--bg-card); padding: 10px 12px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; transition: all 0.2s ease; }
+    .player-tab:hover { background: #2a3446; }
+    .player-tab.active { border-color: var(--accent); background: #212c40; }
+    .player-tab.dead { opacity: 0.4; }
+    .tab-info { display: flex; flex-direction: column; gap: 2px; font-size: 0.8rem; }
+    .tab-hp { font-weight: 700; font-size: 0.9rem; }
+
+    /* Footer: Timeline & Scrubber */
+    footer { background: var(--bg-panel); padding: 12px 20px; border-top: 1px solid #222c3c; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+    .scrubber-row { display: flex; align-items: center; gap: 15px; width: 100%; }
+    input[type=range] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+    .controls-row { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; }
+    .btn-group { display: flex; gap: 6px; }
+    .ctrl-btn { background: var(--bg-card); border: 1px solid #334155; color: var(--text-main); padding: 5px 12px; border-radius: 4px; cursor: pointer; font-weight: 600; }
+    .ctrl-btn:hover { background: #2d3748; }
+    .action-display { color: var(--accent-gold); font-family: monospace; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Header -->
+  <header>
+    <div class="brand">
+      <span>&#9876;</span> TFT Set 4 Decision & Replay Arena
+    </div>
+    <div class="header-controls">
+      <label for="replay-select">Replay:</label>
+      <select id="replay-select" onchange="loadSelectedReplay()"></select>
+      <span id="round-badge" style="background:#202736; padding: 4px 10px; border-radius: 4px; font-weight: 600;">Round 1-1</span>
+    </div>
+  </header>
+
+  <!-- App Body -->
+  <div class="app-body">
+
+    <!-- Left Sidebar: Player Synergies -->
+    <div class="sidebar-left">
+      <div class="section-title">Player Vitals</div>
+      <div class="player-vitals">
+        <div class="vital-row">
+          <span>Health</span>
+          <span id="v-hp" class="vital-val">100</span>
+        </div>
+        <div class="hp-bar-outer"><div id="v-hp-bar" class="hp-bar-inner" style="width: 100%;"></div></div>
+        <div class="vital-row" style="margin-top: 4px;">
+          <span>Gold</span>
+          <span id="v-gold" class="vital-val">0g</span>
+        </div>
+        <div class="vital-row">
+          <span>Level</span>
+          <span id="v-lvl" class="vital-val">2</span>
+        </div>
+        <div class="vital-row">
+          <span>Army Cap</span>
+          <span id="v-units" class="vital-val">0 / 2</span>
+        </div>
+        <div class="vital-row">
+          <span>Streak</span>
+          <span id="v-streak" class="vital-val">0</span>
+        </div>
+      </div>
+
+      <div class="section-title">Active Synergies</div>
+      <div id="synergies-list" class="synergies-list">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">No active synergies</div>
+      </div>
+    </div>
+
+    <!-- Center: Board, Benches, Shop -->
+    <div class="arena-center">
+      <!-- 4x7 Hex Board -->
+      <div class="board-container" id="board-container">
+        <!-- Rendered dynamically via JS -->
+      </div>
+
+      <!-- Champion Bench (9 Slots) -->
+      <div class="bench-container">
+        <div class="section-title">Champion Bench</div>
+        <div class="bench-row" id="bench-row"></div>
+      </div>
+
+      <!-- Item Bench (10 Slots) -->
+      <div class="item-bench-container">
+        <div class="section-title">Item Bench</div>
+        <div class="item-row" id="item-row"></div>
+      </div>
+
+      <!-- Shop -->
+      <div class="shop-container">
+        <div class="shop-buttons">
+          <button class="shop-btn">Reroll (2g) [D]</button>
+          <button class="shop-btn">Buy XP (4g) [F]</button>
+        </div>
+        <div class="shop-cards" id="shop-cards"></div>
+      </div>
+    </div>
+
+    <!-- Right Sidebar: Scoreboard & Seat Switcher -->
+    <div class="sidebar-right">
+      <div class="section-title">Lobby Leaderboard (Click to View)</div>
+      <div id="scoreboard" style="display: flex; flex-direction: column; gap: 6px;"></div>
+    </div>
+
+  </div>
+
+  <!-- Footer Timeline & Controls -->
+  <footer>
+    <div class="scrubber-row">
+      <input type="range" id="step-scrubber" min="0" max="0" value="0" oninput="onScrub(this.value)">
+      <span id="step-counter" style="font-size: 0.85rem; font-weight: 600; min-width: 90px;">Step 0 / 0</span>
+    </div>
+    <div class="controls-row">
+      <div class="btn-group">
+        <button class="ctrl-btn" onclick="stepDelta(-1)">&#9664; Prev Step</button>
+        <button id="play-btn" class="ctrl-btn" onclick="togglePlay()">&#9654; Play</button>
+        <button class="ctrl-btn" onclick="stepDelta(1)">Next Step &#9654;</button>
+      </div>
+      <div id="action-log" class="action-display">Action: Pass [0, 0, 0]</div>
+      <div class="btn-group">
+        <span style="color: var(--text-muted); align-self: center; margin-right: 5px;">Speed:</span>
+        <button class="ctrl-btn" onclick="setSpeed(1000)">1x</button>
+        <button class="ctrl-btn" onclick="setSpeed(500)">2x</button>
+        <button class="ctrl-btn" onclick="setSpeed(200)">5x</button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    let currentFile = "";
+    let currentStep = 0;
+    let totalSteps = 0;
+    let selectedPlayer = "player_0";
+    let isPlaying = false;
+    let playInterval = null;
+    let playbackDelay = 1000;
+
+    async function init() {
+      await loadReplaysList();
+      if (currentFile) {
+        await loadStep(0);
+      }
+    }
+
+    async function loadReplaysList() {
+      try {
+        const res = await fetch("/api/replays");
+        const data = await res.json();
+        const sel = document.getElementById("replay-select");
+        sel.innerHTML = "";
+        if (data.replays && data.replays.length > 0) {
+          data.replays.forEach((r, idx) => {
+            const opt = document.createElement("option");
+            opt.value = r.filepath;
+            opt.textContent = `${r.filename} (${r.size_kb} KB)`;
+            sel.appendChild(opt);
+          });
+          currentFile = data.replays[0].filepath;
+        } else {
+          sel.innerHTML = "<option value=''>No Replays Available</option>";
+        }
+      } catch (e) {
+        console.error("Failed to load replays:", e);
+      }
+    }
+
+    async function loadSelectedReplay() {
+      const sel = document.getElementById("replay-select");
+      currentFile = sel.value;
+      currentStep = 0;
+      await loadStep(0);
+    }
+
+    async function loadStep(stepIdx) {
+      if (!currentFile) return;
+      try {
+        const res = await fetch(`/api/replay/step?file=${encodeURIComponent(currentFile)}&step=${stepIdx}`);
+        const data = await res.json();
+        if (data.snapshot) {
+          totalSteps = data.summary.total_steps;
+          currentStep = data.snapshot.step_index;
+          updateUI(data.snapshot);
+        }
+      } catch (e) {
+        console.error("Failed to load step:", e);
+      }
+    }
+
+    function updateUI(snapshot) {
+      document.getElementById("step-scrubber").max = totalSteps;
+      document.getElementById("step-scrubber").value = currentStep;
+      document.getElementById("step-counter").textContent = `Step ${currentStep} / ${totalSteps}`;
+      document.getElementById("round-badge").textContent = `Round ${snapshot.current_round}`;
+
+      // Update Scoreboard & Seat Switcher
+      renderScoreboard(snapshot.scoreboard);
+
+      // Update Active Player
+      const player = snapshot.players[selectedPlayer] || Object.values(snapshot.players)[0];
+      if (player) {
+        renderPlayerVitals(player);
+        renderBoard(player.board);
+        renderBench(player.bench);
+        renderItemBench(player.item_bench);
+        renderShop(player.shop);
+        renderSynergies(player.synergies);
+      }
+
+      // Action log
+      const lastAction = (snapshot.last_actions && snapshot.last_actions[selectedPlayer]) || [0, 0, 0];
+      const actionNames = ["Pass", "Move", "Buy", "Sell", "Reroll", "Level", "Item"];
+      const aType = actionNames[lastAction[0]] || `Type ${lastAction[0]}`;
+      document.getElementById("action-log").textContent = `Last Action: ${aType} [${lastAction.join(", ")}]`;
+    }
+
+    function renderPlayerVitals(player) {
+      document.getElementById("v-hp").textContent = player.health;
+      document.getElementById("v-hp-bar").style.width = Math.max(0, Math.min(100, player.health)) + "%";
+      document.getElementById("v-gold").textContent = player.gold + "g";
+      document.getElementById("v-lvl").textContent = player.level;
+      document.getElementById("v-units").textContent = `${player.num_units_in_play} / ${player.max_units}`;
+      const streakText = player.win_streak > 0 ? `🔥 W${player.win_streak}` : (player.loss_streak > 0 ? `💀 L${player.loss_streak}` : "None");
+      document.getElementById("v-streak").textContent = streakText;
+    }
+
+    function renderSynergies(synergies) {
+      const el = document.getElementById("synergies-list");
+      el.innerHTML = "";
+      if (!synergies || synergies.length === 0) {
+        el.innerHTML = "<div style='font-size: 0.8rem; color: var(--text-muted);'>No active synergies</div>";
+        return;
+      }
+      synergies.forEach(s => {
+        const div = document.createElement("div");
+        div.className = `synergy-badge tier-${s.tier}`;
+        div.innerHTML = `<span style="text-transform: capitalize;">${s.trait.replace('_', ' ')}</span><strong>${s.count}</strong>`;
+        el.appendChild(div);
+      });
+    }
+
+    function renderBoard(board) {
+      const container = document.getElementById("board-container");
+      container.innerHTML = "";
+      for (let y = 0; y < 4; y++) {
+        const row = document.createElement("div");
+        row.className = "hex-row" + (y % 2 === 1 ? " offset" : "");
+        for (let x = 0; x < 7; x++) {
+          const idx = y * 7 + x;
+          const champ = board[idx];
+          const slot = document.createElement("div");
+          slot.className = "hex-slot" + (champ ? ` occupied cost-${champ.cost}` : "");
+          if (champ) {
+            slot.innerHTML = `
+              <div class="unit-stars">${"★".repeat(champ.stars)}</div>
+              <div class="unit-name">${champ.name}</div>
+              <div class="unit-items">
+                ${champ.items.map(it => `<div class="item-pip" title="${it}">${it[0]}</div>`).join("")}
+              </div>
+            `;
+          }
+          row.appendChild(slot);
+        }
+        container.appendChild(row);
+      }
+    }
+
+    function renderBench(bench) {
+      const container = document.getElementById("bench-row");
+      container.innerHTML = "";
+      bench.forEach(champ => {
+        const slot = document.createElement("div");
+        slot.className = "bench-slot" + (champ ? ` occupied cost-${champ.cost}` : "");
+        if (champ) {
+          slot.innerHTML = `
+            <div class="unit-stars">${"★".repeat(champ.stars)}</div>
+            <div class="unit-name">${champ.name}</div>
+          `;
+        }
+        container.appendChild(slot);
+      });
+    }
+
+    function renderItemBench(items) {
+      const container = document.getElementById("item-row");
+      container.innerHTML = "";
+      items.forEach(item => {
+        const slot = document.createElement("div");
+        slot.className = "item-slot" + (item ? " has-item" : "");
+        slot.textContent = item ? item.replace(/_/g, " ").slice(0, 10) : "";
+        slot.title = item || "Empty item slot";
+        container.appendChild(slot);
+      });
+    }
+
+    function renderShop(shop) {
+      const container = document.getElementById("shop-cards");
+      container.innerHTML = "";
+      shop.forEach(card => {
+        const div = document.createElement("div");
+        if (card) {
+          div.className = `shop-card cost-${card.cost}`;
+          div.innerHTML = `<div>${card.name}</div><div class="shop-cost">${card.cost}g</div>`;
+        } else {
+          div.className = "shop-card";
+          div.innerHTML = `<span style="color:#444;">Empty</span>`;
+        }
+        container.appendChild(div);
+      });
+    }
+
+    function renderScoreboard(scoreboard) {
+      const container = document.getElementById("scoreboard");
+      container.innerHTML = "";
+      scoreboard.forEach(p => {
+        const tab = document.createElement("div");
+        tab.className = `player-tab ${p.player_id === selectedPlayer ? "active" : ""} ${p.is_alive ? "" : "dead"}`;
+        tab.onclick = () => { selectedPlayer = p.player_id; loadStep(currentStep); };
+        tab.innerHTML = `
+          <div class="tab-info">
+            <strong>${p.player_id}</strong>
+            <span style="color: var(--text-muted); font-size: 0.72rem;">Lv ${p.level} • ${p.gold}g</span>
+          </div>
+          <div class="tab-hp" style="color: ${p.health > 50 ? "#2ecc71" : (p.health > 20 ? "#f1c40f" : "#e74c3c")};">
+            ${p.health} HP
+          </div>
+        `;
+        container.appendChild(tab);
+      });
+    }
+
+    function onScrub(val) {
+      currentStep = parseInt(val, 10);
+      loadStep(currentStep);
+    }
+
+    function stepDelta(delta) {
+      const target = Math.max(0, Math.min(totalSteps, currentStep + delta));
+      if (target !== currentStep) {
+        currentStep = target;
+        loadStep(currentStep);
+      }
+    }
+
+    function togglePlay() {
+      isPlaying = !isPlaying;
+      const btn = document.getElementById("play-btn");
+      if (isPlaying) {
+        btn.textContent = "⏸ Pause";
+        playInterval = setInterval(() => {
+          if (currentStep < totalSteps) {
+            stepDelta(1);
+          } else {
+            togglePlay();
+          }
+        }, playbackDelay);
+      } else {
+        btn.textContent = "▶ Play";
+        clearInterval(playInterval);
+      }
+    }
+
+    function setSpeed(ms) {
+      playbackDelay = ms;
+      if (isPlaying) {
+        clearInterval(playInterval);
+        playInterval = setInterval(() => {
+          if (currentStep < totalSteps) {
+            stepDelta(1);
+          } else {
+            togglePlay();
+          }
+        }, playbackDelay);
+      }
+    }
+
+    window.onload = init;
+  </script>
+</body>
+</html>

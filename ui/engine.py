@@ -1,0 +1,201 @@
+"""TFT Set 4 Gym - Game State Serialization & Replay Engine (Phase 1)
+
+Provides serialization of TFT game states into clean, JSON-serializable
+snapshots for browser-based visualization and decision inspection.
+"""
+
+import json
+import os
+import time
+from typing import Dict, Any, List, Optional
+
+try:
+    from TFTSet4Gym.tft_set4_gym.stats import COST
+    from TFTSet4Gym.tft_set4_gym.tft_simulator import parallel_env
+except ImportError:
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "TFTSet4Gym"))
+    from TFTSet4Gym.tft_set4_gym.stats import COST
+    from TFTSet4Gym.tft_set4_gym.tft_simulator import parallel_env
+
+
+def serialize_champion(champ: Any) -> Optional[Dict[str, Any]]:
+    """Serialize a Champion object to a clean JSON-ready dict."""
+    if champ is None:
+        return None
+    name = getattr(champ, "name", "unknown")
+    cost = COST.get(name, 1)
+    stars = getattr(champ, "stars", 1)
+    chosen = bool(getattr(champ, "chosen", False))
+    items = [str(item) for item in getattr(champ, "items", []) if item]
+    health = float(getattr(champ, "health", 100.0))
+    max_health = float(getattr(champ, "max_health", 100.0))
+
+    return {
+        "name": name,
+        "cost": cost,
+        "stars": stars,
+        "chosen": chosen,
+        "items": items,
+        "health": health,
+        "max_health": max_health,
+    }
+
+
+def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: bool) -> Dict[str, Any]:
+    """Serialize a Player's complete decision board state."""
+    # 28 board slots: 4 rows (y) x 7 cols (x), row-major
+    board_slots = []
+    for y in range(4):
+        for x in range(7):
+            champ = player.board[x][y] if hasattr(player, "board") else None
+            board_slots.append(serialize_champion(champ))
+
+    # 9 bench slots
+    bench_slots = []
+    for i in range(9):
+        champ = player.bench[i] if hasattr(player, "bench") and i < len(player.bench) else None
+        bench_slots.append(serialize_champion(champ))
+
+    # 10 item bench slots
+    item_slots = []
+    for i in range(10):
+        item = player.item_bench[i] if hasattr(player, "item_bench") and i < len(player.item_bench) else None
+        item_slots.append(str(item) if item else None)
+
+    # 5 shop slots
+    shop_cards = []
+    for s in (shop or []):
+        if s and s != " ":
+            shop_cards.append({
+                "name": s,
+                "cost": COST.get(s, 1),
+            })
+        else:
+            shop_cards.append(None)
+    while len(shop_cards) < 5:
+        shop_cards.append(None)
+
+    # Active synergies / traits
+    synergies = []
+    comp = getattr(player, "team_composition", {})
+    tiers = getattr(player, "team_tiers", {})
+    for trait, count in comp.items():
+        if count > 0:
+            tier = tiers.get(trait, 0)
+            synergies.append({
+                "trait": trait,
+                "count": count,
+                "tier": tier,
+            })
+    # Sort synergies by active tier descending, then count descending
+    synergies.sort(key=lambda s: (s["tier"], s["count"]), reverse=True)
+
+    return {
+        "player_id": player_id,
+        "is_alive": is_alive,
+        "health": int(getattr(player, "health", 0)),
+        "gold": int(getattr(player, "gold", 0)),
+        "level": int(getattr(player, "level", 1)),
+        "exp": int(getattr(player, "exp", 0)),
+        "exp_cost": int(getattr(player, "exp_cost", 4)),
+        "max_units": int(getattr(player, "max_units", 1)),
+        "num_units_in_play": int(getattr(player, "num_units_in_play", 0)),
+        "win_streak": int(getattr(player, "win_streak", 0)),
+        "loss_streak": int(getattr(player, "loss_streak", 0)),
+        "board": board_slots,
+        "bench": bench_slots,
+        "item_bench": item_slots,
+        "shop": shop_cards,
+        "synergies": synergies,
+    }
+
+
+def serialize_game_snapshot(env: Any, step_idx: int, total_steps: int,
+                            last_actions: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Capture full 8-player state snapshot of current planning phase."""
+    shops = getattr(getattr(env, "step_function", None), "shops", {})
+
+    game_round_obj = getattr(env, "game_round", None)
+    current_round = str(getattr(game_round_obj, "current_round", 1)) if game_round_obj else "1"
+
+    players_dict = {}
+    scoreboard = []
+
+    for pid in env.possible_agents:
+        player = env.PLAYERS.get(pid)
+        if player is None:
+            continue
+        shop = shops.get(pid, [])
+        alive = pid in env.agents and getattr(player, "health", 0) > 0
+        p_serialized = serialize_player(pid, player, shop, is_alive=alive)
+        players_dict[pid] = p_serialized
+
+        scoreboard.append({
+            "player_id": pid,
+            "health": p_serialized["health"],
+            "level": p_serialized["level"],
+            "gold": p_serialized["gold"],
+            "is_alive": alive,
+        })
+
+    scoreboard.sort(key=lambda p: (p["is_alive"], p["health"], p["gold"]), reverse=True)
+
+    return {
+        "step_index": step_idx,
+        "total_steps": total_steps,
+        "current_round": current_round,
+        "scoreboard": scoreboard,
+        "players": players_dict,
+        "last_actions": last_actions or {},
+    }
+
+
+class ReplaySession:
+    """Loads a deterministic trajectory JSON and provides random-access scrubbing."""
+
+    def __init__(self, trajectory_path: str):
+        self.trajectory_path = trajectory_path
+        with open(trajectory_path, "r") as f:
+            self.data = json.load(f)
+
+        self.seed = self.data.get("seed", 42)
+        self.steps = self.data.get("steps", [])
+        self.metadata = self.data.get("metadata", {})
+        self.total_steps = len(self.steps)
+
+        # Pre-cache all step snapshots for instantaneous scrubber dragging
+        self._snapshots: Dict[int, Dict[str, Any]] = {}
+        self._build_cache()
+
+    def _build_cache(self):
+        """Simulate the deterministic trajectory and cache all decision snapshots."""
+        env = parallel_env()
+        env.reset(seed=self.seed)
+
+        for idx, step_data in enumerate(self.steps):
+            actions = step_data.get("actions", {})
+            snapshot = serialize_game_snapshot(env, idx, self.total_steps, last_actions=actions)
+            self._snapshots[idx] = snapshot
+
+            if env.agents:
+                env.step(actions)
+
+        # Final terminal state snapshot
+        self._snapshots[self.total_steps] = serialize_game_snapshot(env, self.total_steps, self.total_steps)
+        env.close()
+
+    def get_snapshot(self, step_idx: int) -> Dict[str, Any]:
+        """Retrieve cached snapshot for any step index [0 .. total_steps]."""
+        clamped = max(0, min(step_idx, self.total_steps))
+        return self._snapshots.get(clamped, {})
+
+    def get_summary(self) -> Dict[str, Any]:
+        """Get replay metadata summary."""
+        return {
+            "game_id": self.metadata.get("game_id", os.path.basename(self.trajectory_path)),
+            "timestamp": self.metadata.get("timestamp", ""),
+            "total_steps": self.total_steps,
+            "seed": self.seed,
+            "filepath": self.trajectory_path,
+        }

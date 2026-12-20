@@ -28,3 +28,4 @@ Welcome to the autonomous reinforcement learning research vault for **TFTMuZeroA
 2. **[[System Architecture Review]]**: In-depth review of the simulation engine (`TFTSet4Gym`), neural network representations, PyMCTS C++ bindings, distributed orchestration, and experience replay buffers.
 3. **[[Benchmarks and Empirical Baselines]]**: Real empirical benchmark results executed on local hardware (RTX 5070 Ti, PyTorch 2.12), including latency profiling, head-to-head tournament placements, and TensorBoard training curves.
 4. **[[Research Backlog]]**: Prioritized engineering roadmap tracking completed fixes (`TASK-01` through `TASK-05`) and scaling tasks (`TASK-06`, `TASK-07`).
+5. **[[TFT Simulator Decision and Replay UI Design]]**: Architecture and phased engineering roadmap for the web-based decision visualizer, trajectory replay scrubber, and human vs. agent play arena.
