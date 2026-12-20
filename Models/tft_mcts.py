@@ -218,13 +218,15 @@ class TFTState(MCTS_StateBase):
         # Cache for actions to avoid redundant generation
         self._cached_actions = None
         self._occupied_slots = None
+        self._items_on_bench = None
         if self.is_raw_observation and self.observation is not None:
             raw_t = self.observation.get('tensor') if isinstance(self.observation, dict) else self.observation
-            if isinstance(raw_t, np.ndarray) and raw_t.size >= 4514:
+            if isinstance(raw_t, np.ndarray) and raw_t.size >= 4754:
                 flat = raw_t.flatten()
                 board_occ = np.any(flat[:3416].reshape(28, 122) != 0, axis=1)
                 bench_occ = np.any(flat[3416:4514].reshape(9, 122) != 0, axis=1)
                 self._occupied_slots = np.concatenate([board_occ, bench_occ])
+                self._items_on_bench = np.any(flat[4514:4754].reshape(10, 24) != 0, axis=1)
         
         if self.observation is not None:
             self._initialize_state(self.observation, is_raw_observation, precomputed)
@@ -346,14 +348,25 @@ class TFTState(MCTS_StateBase):
         is_item = (types == 6)
         other = ~is_move & ~is_buy & ~is_sell & ~is_item
 
-        if self._occupied_slots is not None and np.any(self._occupied_slots):
+        has_units = self._occupied_slots is not None and np.any(self._occupied_slots)
+        has_item_slots = self._items_on_bench is not None and np.any(self._items_on_bench)
+
+        if has_units:
             occ_mask = self._occupied_slots[t1s]
             occ_target = self._occupied_slots[t2s]
+
+            if has_item_slots:
+                item_mask = np.zeros(37, dtype=bool)
+                item_mask[:10] = self._items_on_bench[:10]
+                item_valid = is_item & item_mask[t1s] & occ_target
+            else:
+                item_valid = is_item & t1_mask[t1s] & occ_target
+
             valid = type_valid & (
                 (is_move & occ_mask & t2_mask[t2s]) |
                 (is_sell & occ_mask) |
                 (is_buy & t1_mask[t1s]) |
-                (is_item & t1_mask[t1s] & occ_target) |
+                item_valid |
                 other
             )
         else:
@@ -443,6 +456,7 @@ class TFTState(MCTS_StateBase):
             batch_queue=self.batch_queue
         )
         cloned._occupied_slots = self._occupied_slots
+        cloned._items_on_bench = self._items_on_bench
         return cloned
 
     def get_action_probabilities(self, moves: Optional[List[TFTMove]] = None) -> List[float]:
@@ -494,9 +508,12 @@ class TFTState(MCTS_StateBase):
         shop_mask[:5] = t1_mask[:5]
         buy_probs = _masked_softmax(t1_logits, shop_mask)
 
-        # Item bench distribution: conditioned on item bench slots 0..9
+        # Item bench distribution: conditioned on real item bench slots
         item_mask = np.zeros(dims[1], dtype=bool)
-        item_mask[:10] = t1_mask[:10]
+        if self._items_on_bench is not None and np.any(self._items_on_bench):
+            item_mask[:10] = self._items_on_bench[:10]
+        else:
+            item_mask[:10] = t1_mask[:10]
         item_probs = _masked_softmax(t1_logits, item_mask)
 
         # Unit sell / move source distribution: conditioned on real occupied slots

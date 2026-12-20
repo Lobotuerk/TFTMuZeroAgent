@@ -10,6 +10,7 @@ import pytest
 import numpy as np
 import sys
 import os
+import config
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -97,6 +98,27 @@ class TestTFTState:
         assert tft_state.current_player == first_player
         assert tft_state.observation is not None
         assert len(tft_state.observation) == len(observations)
+
+    def test_exact_item_move_filtering(self):
+        """Verify that exactly num_items * num_units valid item moves are generated."""
+        # 1 unit on board slot 0, 1 item on bench slot 0
+        obs = np.zeros(config.OBSERVATION_SIZE, dtype=np.float32)
+        obs[0] = 1.0       # board unit at slot 0
+        obs[4514] = 1.0    # item at bench slot 0
+        mask = np.ones(sum(config.ACTION_DIM), dtype=bool)
+
+        state = TFTState(obs, mask=mask)
+        moves = state.actions_to_try()
+        item_moves = [m for m in moves if m.action_type == 6]
+        assert len(item_moves) == 1, f"Expected exactly 1 item move, got {len(item_moves)}"
+        assert item_moves[0].to_env_action() == [6, 0, 0]
+
+        # 2 units on board (slots 0, 1) and 2 items on bench (slots 0, 1) -> 4 valid item moves
+        obs[122] = 1.0
+        obs[4514 + 24] = 1.0
+        state2 = TFTState(obs, mask=mask)
+        item_moves2 = [m for m in state2.actions_to_try() if m.action_type == 6]
+        assert len(item_moves2) == 4, f"Expected 4 item moves (2 items x 2 units), got {len(item_moves2)}"
 
     def test_state_actions_to_try(self):
         """Test that the state can generate valid moves."""
