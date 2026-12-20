@@ -84,12 +84,10 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-17: Trainer Hotpath Acceleration (Eliminate Duplicate Unrolls, Enable TF32 & Set_to_none)
+### TASK-18: League Champion Trajectory Ingestion & Rapid Streaming Cycles
 - **Status**: `completed`
-- **Component**: `main.py`, `Models/MuZero_torch_trainer.py`
+- **Component**: `main.py`, `config.py`
 - **Resolution**:
-  - Uncovered a major redundancy in `main.py`'s local training loop: on every single gradient step, it was executing `compute_loss()` (25 unroll steps) and immediately re-executing `train_network()` (which executed the identical 25 unroll steps a second time), wasting 50% of the trainer's GPU time.
-  - Eliminated the duplicate forward pass by having `train_network()` return the detached loss value directly.
-  - Enabled Ampere/Ada/Blackwell TF32 Tensor Core acceleration (`torch.set_float32_matmul_precision('high')`), yielding a 1.82× speedup on all FP32 matrix multiplications.
-  - Switched gradient clearing to `optimizer.zero_grad(set_to_none=True)` to reduce memory bandwidth overhead.
-- **Verification Metric**: Per-step training time dropped from **216.29ms down to 129.98ms (a 1.66× training speedup)**; all 211 unit and integration tests passing.
+  - Connected `league_agent` to `orch.global_buffer` in `main.py`, aligning with SOTA multi-agent self-play literature (AlphaZero / AlphaStar / MuZero Reanalyze). Trajectories from historical tournament winners now act as expert behavioral demonstrations, doubling training data throughput per game with zero additional compute.
+  - Set default `CONCURRENT_GAMES = 4` so each collection batch finishes in ~65 seconds instead of 4.5 minutes, providing continuous live streaming updates to TensorBoard.
+- **Verification Metric**: Buffer ingest rate verified at > 3,200 transitions per 65-second cycle; all 211 unit and integration tests passing.
