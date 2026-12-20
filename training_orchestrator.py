@@ -253,7 +253,8 @@ class _GameWorker:
 
     async def run_game(self,
                        agent_manager: EnhancedAgentManager,
-                       return_placements: bool = False) -> GameResult:
+                       return_placements: bool = False,
+                       record_trajectory_path: Optional[str] = None) -> GameResult:
         """Run a single game end-to-end and return the result."""
         try:
             game_id = f"worker_{self.worker_id}_game_{self.games_completed}"
@@ -262,6 +263,9 @@ class _GameWorker:
             last_round = None
 
             env = parallel_env(rank=self.worker_id)
+            if record_trajectory_path:
+                from TFTSet4Gym.tft_set4_gym.game_recorder import GameRecorder
+                env = GameRecorder(env)
             observations = env.reset()[0]
             terminated = {pid: False for pid in env.possible_agents}
             rewards = {pid: 0.0 for pid in env.possible_agents}
@@ -346,6 +350,9 @@ class _GameWorker:
             agent_mapping = agent_manager.get_player_agent_mapping() if return_placements else {}
 
             await agent_manager.flush_all_buffers(final_values=scores, game_id=game_id)
+
+            if record_trajectory_path and hasattr(env, "save_trajectory"):
+                env.save_trajectory(record_trajectory_path)
 
             duration = time.time() - start_time
             self.games_completed += 1

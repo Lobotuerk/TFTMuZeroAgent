@@ -627,20 +627,26 @@ async def local_mode(args):
                     (WarlordAgent(), 1),
                 ]
                 eval_mgr, _ = create_custom_agent_setup(eval_configs)
-                eval_env_mgr = orch._create_env_manager(1)
-                eval_results = await eval_env_mgr.run_fixed_games(eval_mgr, 1)
+                os.makedirs("./replays", exist_ok=True)
+                eval_traj_path = f"./replays/tournament_step_{orch.training_step}.json"
+                eval_worker = _GameWorker(worker_id=99)
+                eval_res = await eval_worker.run_game(eval_mgr, return_placements=True, record_trajectory_path=eval_traj_path)
+                eval_results = [eval_res]
                 for er in eval_results:
                     for pid, place in er.placements.items():
                         if er.agent_mapping.get(pid) is orch.current_model:
                             orch.summary_writer.add_scalar("evaluation/placement", place, orch.training_step)
                             print(f"  >>> Step {orch.training_step} Tournament Placement: #{place} of 8", flush=True)
+                            final_traj_path = f"./replays/tournament_step_{orch.training_step}_rank{place}.json"
+                            if os.path.isfile(eval_traj_path):
+                                os.rename(eval_traj_path, final_traj_path)
+                                print(f"[Replay] Saved tournament match replay to: {final_traj_path}", flush=True)
                             if place <= 3:
                                 champ_path = f"./checkpoint/league/champ_step_{orch.training_step}_rank{place}.pth"
                                 torch.save(orch.current_model.model.state_dict(), champ_path)
                                 print(f"[League] Promoted new champion to league pool: {champ_path}", flush=True)
                                 orch._prune_checkpoints("./checkpoint/league", "champ_*.pth", max_keep=8)
                 eval_mgr.shutdown()
-                eval_env_mgr.stop()
                 orch.current_model.set_training(True)
 
                 league_ckpts = glob.glob("./checkpoint/league/*.pth")

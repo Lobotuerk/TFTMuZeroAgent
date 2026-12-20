@@ -127,7 +127,8 @@
       <span>&#9876;</span> TFT Set 4 Decision & Replay Arena
     </div>
     <div class="header-controls">
-      <label for="replay-select">Replay:</label>
+      <button id="mode-btn" class="ctrl-btn" onclick="toggleMode()" style="background:#2b384e; color:#fff;">Mode: Replay</button>
+      <label for="replay-select" id="replay-label">Replay:</label>
       <select id="replay-select" onchange="loadSelectedReplay()"></select>
       <span id="round-badge" style="background:#202736; padding: 4px 10px; border-radius: 4px; font-weight: 600;">Round 1-1</span>
     </div>
@@ -191,8 +192,9 @@
       <!-- Shop -->
       <div class="shop-container">
         <div class="shop-buttons">
-          <button class="shop-btn">Reroll (2g) [D]</button>
-          <button class="shop-btn">Buy XP (4g) [F]</button>
+          <button class="shop-btn" onclick="sendHumanAction([4, 0, 0])">Reroll (2g) [D]</button>
+          <button class="shop-btn" onclick="sendHumanAction([5, 0, 0])">Buy XP (4g) [F]</button>
+          <button class="shop-btn" onclick="sendHumanAction([0, 0, 0])" style="background:#212c40; border-color:#4c82fb;">Pass / End Turn [Space]</button>
         </div>
         <div class="shop-cards" id="shop-cards"></div>
       </div>
@@ -236,11 +238,78 @@
     let isPlaying = false;
     let playInterval = null;
     let playbackDelay = 1000;
+    let appMode = "replay"; // "replay" or "live"
 
     async function init() {
       await loadReplaysList();
       if (currentFile) {
         await loadStep(0);
+      }
+      setupKeybinds();
+    }
+
+    function setupKeybinds() {
+      window.addEventListener("keydown", (e) => {
+        if (appMode !== "live") return;
+        if (e.key === "d" || e.key === "D") sendHumanAction([4, 0, 0]);
+        else if (e.key === "f" || e.key === "F") sendHumanAction([5, 0, 0]);
+        else if (e.key === " " || e.key === "Spacebar") { e.preventDefault(); sendHumanAction([0, 0, 0]); }
+        else if (e.key >= "1" && e.key <= "5") {
+          const idx = parseInt(e.key, 10) - 1;
+          sendHumanAction([2, idx, 0]);
+        }
+      });
+    }
+
+    async function toggleMode() {
+      if (appMode === "replay") {
+        appMode = "live";
+        selectedPlayer = "player_0";
+        document.getElementById("mode-btn").textContent = "Mode: Interactive Live Play";
+        document.getElementById("mode-btn").style.background = "#1b4d3e";
+        document.getElementById("replay-select").style.display = "none";
+        document.getElementById("replay-label").style.display = "none";
+        await resetLiveGame();
+      } else {
+        appMode = "replay";
+        document.getElementById("mode-btn").textContent = "Mode: Replay";
+        document.getElementById("mode-btn").style.background = "#2b384e";
+        document.getElementById("replay-select").style.display = "inline-block";
+        document.getElementById("replay-label").style.display = "inline-block";
+        await loadStep(currentStep);
+      }
+    }
+
+    async function resetLiveGame() {
+      try {
+        const res = await fetch("/api/live/reset", { method: "POST" });
+        const data = await res.json();
+        if (data.snapshot) {
+          totalSteps = 1;
+          currentStep = 0;
+          updateUI(data.snapshot);
+        }
+      } catch (e) {
+        console.error("Error resetting live game:", e);
+      }
+    }
+
+    async function sendHumanAction(action3d) {
+      if (appMode !== "live") return;
+      try {
+        const res = await fetch("/api/live/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: action3d })
+        });
+        const data = await res.json();
+        if (data.snapshot) {
+          totalSteps = data.snapshot.step_index;
+          currentStep = data.snapshot.step_index;
+          updateUI(data.snapshot);
+        }
+      } catch (e) {
+        console.error("Error sending action:", e);
       }
     }
 
@@ -397,11 +466,16 @@
     function renderShop(shop) {
       const container = document.getElementById("shop-cards");
       container.innerHTML = "";
-      shop.forEach(card => {
+      shop.forEach((card, idx) => {
         const div = document.createElement("div");
         if (card) {
           div.className = `shop-card cost-${card.cost}`;
-          div.innerHTML = `<div>${card.name}</div><div class="shop-cost">${card.cost}g</div>`;
+          div.style.cursor = appMode === "live" ? "pointer" : "default";
+          div.onclick = () => {
+            if (appMode === "live") sendHumanAction([2, idx, 0]);
+          };
+          div.title = appMode === "live" ? `Click or press [${idx+1}] to buy` : "";
+          div.innerHTML = `<div>${card.name} [${idx+1}]</div><div class="shop-cost">${card.cost}g</div>`;
         } else {
           div.className = "shop-card";
           div.innerHTML = `<span style="color:#444;">Empty</span>`;

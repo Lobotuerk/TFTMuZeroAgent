@@ -19,13 +19,12 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from ui.engine import ReplaySession, serialize_game_snapshot
+from ui.engine import ReplaySession, LiveGameSession, serialize_game_snapshot
 from TFTSet4Gym.tft_set4_gym.tft_simulator import parallel_env
 
 # Global sessions cache
 _REPLAY_CACHE = {}
-_LIVE_ENV = None
-_LIVE_STEP = 0
+_LIVE_SESSION = None
 
 
 def get_replay_session(filepath: str) -> ReplaySession:
@@ -33,6 +32,13 @@ def get_replay_session(filepath: str) -> ReplaySession:
     if filepath not in _REPLAY_CACHE:
         _REPLAY_CACHE[filepath] = ReplaySession(filepath)
     return _REPLAY_CACHE[filepath]
+
+
+def get_live_session() -> LiveGameSession:
+    global _LIVE_SESSION
+    if _LIVE_SESSION is None:
+        _LIVE_SESSION = LiveGameSession()
+    return _LIVE_SESSION
 
 
 class TFTRestHandler(BaseHTTPRequestHandler):
@@ -106,6 +112,36 @@ class TFTRestHandler(BaseHTTPRequestHandler):
                 "summary": summary,
                 "snapshot": snapshot,
             })
+
+        elif path == "/api/live/state":
+            session = get_live_session()
+            snapshot = session.get_snapshot()
+            self._send_json({"snapshot": snapshot})
+
+        else:
+            self.send_error(404, "Not Found")
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/live/reset":
+            session = get_live_session()
+            snapshot = session.reset()
+            self._send_json({"snapshot": snapshot})
+
+        elif path == "/api/live/action":
+            content_length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(content_length)
+            try:
+                payload = json.loads(body.decode("utf-8")) if body else {}
+                action = payload.get("action", [0, 0, 0])
+            except Exception:
+                action = [0, 0, 0]
+
+            session = get_live_session()
+            snapshot = session.step_human_action(action)
+            self._send_json({"snapshot": snapshot})
 
         else:
             self.send_error(404, "Not Found")

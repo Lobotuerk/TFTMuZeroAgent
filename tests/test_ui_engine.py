@@ -55,3 +55,17 @@ def test_replay_session():
     snap = session.get_snapshot(0)
     assert snap["step_index"] == 0
     assert len(snap["players"]) == 8
+
+
+def test_live_game_session():
+    from ui.engine import LiveGameSession
+
+    live = LiveGameSession()
+    snap = live.get_snapshot()
+    assert snap["step_index"] == 0
+    assert "player_0" in snap["players"]
+
+    # Step human buy action: Buy shop slot 0
+    snap_after = live.step_human_action([2, 0, 0])
+    assert snap_after["step_index"] == 1
+    assert "player_0" in snap_after["players"]

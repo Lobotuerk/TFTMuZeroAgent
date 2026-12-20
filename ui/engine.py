@@ -199,3 +199,67 @@ class ReplaySession:
             "seed": self.seed,
             "filepath": self.trajectory_path,
         }
+
+
+class LiveGameSession:
+    """Manages an interactive game where player_0 is controlled by a human and seats 1..7 by AI."""
+
+    def __init__(self):
+        from Models.Common_agents import RandomAgent, CultistAgent, DivineAgent
+        self.env = parallel_env()
+        self.observations = self.env.reset()[0]
+        self.step_index = 0
+        self.last_actions: Dict[str, Any] = {}
+        self.terminated: Dict[str, bool] = {pid: False for pid in self.env.possible_agents}
+
+        self.bots: Dict[str, Any] = {}
+        for i in range(1, 8):
+            pid = f"player_{i}"
+            if i in (1, 2):
+                self.bots[pid] = CultistAgent()
+            elif i in (3, 4):
+                self.bots[pid] = DivineAgent()
+            else:
+                self.bots[pid] = RandomAgent(f"Bot_{i}")
+
+    def get_snapshot(self) -> Dict[str, Any]:
+        return serialize_game_snapshot(
+            self.env,
+            step_idx=self.step_index,
+            total_steps=max(self.step_index, 1),
+            last_actions=self.last_actions,
+        )
+
+    def step_human_action(self, action_3d: List[int]) -> Dict[str, Any]:
+        """Apply human action for player_0, query AI bots, and advance simulation."""
+        actions = {}
+        if "player_0" in self.env.agents and not self.terminated.get("player_0", False):
+            actions["player_0"] = [int(x) for x in action_3d]
+        else:
+            actions["player_0"] = [0, 0, 0]
+
+        for pid, bot in self.bots.items():
+            if pid in self.env.agents and not self.terminated.get(pid, False):
+                obs = self.observations.get(pid)
+                if obs is not None:
+                    mask = obs.get("action_mask") if isinstance(obs, dict) else None
+                    tensor = obs.get("tensor") if isinstance(obs, dict) else obs
+                    actions[pid] = bot.select_action(tensor, mask)
+                else:
+                    actions[pid] = [0, 0, 0]
+            else:
+                actions[pid] = [0, 0, 0]
+
+        self.last_actions = actions
+        if self.env.agents:
+            self.observations, rewards, self.terminated, _, _ = self.env.step(actions)
+            self.step_index += 1
+
+        return self.get_snapshot()
+
+    def reset(self) -> Dict[str, Any]:
+        self.observations = self.env.reset()[0]
+        self.step_index = 0
+        self.last_actions = {}
+        self.terminated = {pid: False for pid in self.env.possible_agents}
+        return self.get_snapshot()
