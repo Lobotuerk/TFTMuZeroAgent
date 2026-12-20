@@ -176,8 +176,9 @@ class EnhancedMCTS:
         # Generate move using PyMCTS
         best_move = state.mcts_agent.genmove(None)
 
-        # Extract soft MCTS visit distribution as target policy
+        # Extract soft MCTS visit distribution as target policy and select action via visit counts
         target_policy = None
+        selected_action = None
         if hasattr(state.mcts_agent, 'get_last_action_visits'):
             try:
                 visits = state.mcts_agent.get_last_action_visits()
@@ -185,21 +186,35 @@ class EnhancedMCTS:
                 if total_visits > 0:
                     from Models.action_conversion import action_3d_to_policy
                     target_policy = np.zeros(config.ACTION_CONCAT_SIZE, dtype=np.float32)
+                    probs = []
                     for env_action, count in visits:
                         prob = count / total_visits
+                        probs.append(prob)
                         target_policy += prob * action_3d_to_policy(env_action, action_dims=config.ACTION_DIM)
+
+                    # AlphaZero action selection:
+                    # In training: sample from visit distribution pi(a)
+                    # In evaluation: select argmax N(s, a)
+                    if self.training:
+                        chosen_idx = np.random.choice(len(visits), p=probs)
+                        selected_action = visits[chosen_idx][0]
+                    else:
+                        best_idx = int(np.argmax([v[1] for v in visits]))
+                        selected_action = visits[best_idx][0]
             except Exception:
                 target_policy = None
 
         if target_policy is None:
             target_policy = best_move.to_numpy()
+        if selected_action is None:
+            selected_action = best_move.to_env_action()
 
         # Flush any remaining items in the batch queue
         batch_queue.flush()
         with self._stats_lock:
             self.stats['total_generations'] += 1
 
-        return best_move.to_env_action(), target_policy
+        return selected_action, target_policy
     
     def fill_metadata(self) -> Dict[str, str]:
         """Fill metadata for tracking"""

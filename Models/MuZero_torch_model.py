@@ -315,6 +315,11 @@ class PredNetwork(torch.nn.Module):
             torch.nn.Linear(h_last, config.ACTION_DIM[2])  # 37 targets
         )
 
+        # AlphaStar / OpenAI Five style Entity-Aware Spatial Coordinate Attention
+        self.slot_embeddings = torch.nn.Parameter(torch.randn(config.ACTION_DIM[1], 64) * 0.02)
+        self.target1_spatial = torch.nn.Linear(h_last + 64, 64, bias=False)
+        self.target2_spatial = torch.nn.Linear(h_last + 64, 64, bias=False)
+
     def forward(self, x):
         x = self.relu(self.dense1(x))
         for i in range(len(self.res_layers)):
@@ -331,10 +336,15 @@ class PredNetwork(torch.nn.Module):
         type_probs = torch.softmax(type_logits, dim=-1)
         type_ctx = self.type_proj(type_probs)
 
-        # 3. Type-conditioned argument predictions
+        # 3. Type-conditioned argument predictions with entity-aware spatial attention
         cond_x = torch.cat([x, type_ctx], dim=-1)
-        t1_logits = self.target1_head(cond_x)
-        t2_logits = self.target2_head(cond_x)
+        q1 = self.target1_spatial(cond_x)
+        q2 = self.target2_spatial(cond_x)
+        spatial1 = torch.matmul(q1, self.slot_embeddings.t()) * 0.125
+        spatial2 = torch.matmul(q2, self.slot_embeddings.t()) * 0.125
+
+        t1_logits = self.target1_head(cond_x) + spatial1
+        t2_logits = self.target2_head(cond_x) + spatial2
 
         policy = torch.cat([type_logits, t1_logits, t2_logits], dim=-1)
         return policy, value

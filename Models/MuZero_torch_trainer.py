@@ -152,12 +152,33 @@ class Trainer(object):
             logits_blocks = torch.split(logits_flat, dims, dim=-1)
             target_blocks = torch.split(target_policy[:, tstep], dims, dim=-1)
 
-            # Compute per-block KL divergence and sum them
-            block_kl = []
-            for block_logits, block_target in zip(logits_blocks, target_blocks):
-                log_probs = torch.nn.functional.log_softmax(block_logits, dim=-1)
-                block_kl.append(kl_loss_fn(log_probs, block_target))
-            policy_loss += sum(block_kl)
+            # Block 0: Action Type (Pass, Move, Buy, Sell, Reroll, Level, Item) - always active
+            log_probs_type = torch.nn.functional.log_softmax(logits_blocks[0], dim=-1)
+            type_loss = kl_loss_fn(log_probs_type, target_blocks[0])
+
+            # Huang & Ontañón (2022): Action-Gated Policy Loss Masking
+            # Determine target action type per batch element to gate target heads
+            target_types = torch.argmax(target_blocks[0], dim=-1)
+
+            # Block 1 (Target 1): Active only for Move (1), Buy (2), Sell (3), Item (6)
+            has_target1 = (target_types == 1) | (target_types == 2) | (target_types == 3) | (target_types == 6)
+            if has_target1.any():
+                log_probs_t1 = torch.nn.functional.log_softmax(logits_blocks[1], dim=-1)
+                t1_loss_per_item = torch.sum(target_blocks[1] * (torch.log(target_blocks[1].clamp(min=1e-10)) - log_probs_t1), dim=-1)
+                t1_loss = (t1_loss_per_item * has_target1.float()).sum() / has_target1.float().sum().clamp(min=1.0)
+            else:
+                t1_loss = torch.tensor(0.0, device=device)
+
+            # Block 2 (Target 2): Active only for Move (1), Item (6)
+            has_target2 = (target_types == 1) | (target_types == 6)
+            if has_target2.any():
+                log_probs_t2 = torch.nn.functional.log_softmax(logits_blocks[2], dim=-1)
+                t2_loss_per_item = torch.sum(target_blocks[2] * (torch.log(target_blocks[2].clamp(min=1e-10)) - log_probs_t2), dim=-1)
+                t2_loss = (t2_loss_per_item * has_target2.float()).sum() / has_target2.float().sum().clamp(min=1.0)
+            else:
+                t2_loss = torch.tensor(0.0, device=device)
+
+            policy_loss += (type_loss + t1_loss + t2_loss)
 
             accs['value_diff'].append(torch.abs(torch.squeeze(value) - target_value[:, tstep]))
 

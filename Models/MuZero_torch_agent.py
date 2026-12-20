@@ -2,6 +2,7 @@ import torch
 import numpy as np
 import asyncio
 import os
+import random
 from typing import List, Optional, Any, Union, Dict, Tuple
 import config
 
@@ -105,10 +106,12 @@ class MuZeroAgent(BaseAgent):
         )
 
         # Control exploration noise: added during training, disabled during evaluation
+        self.training = training
         self.mcts.training = training
 
     def set_training(self, training: bool):
         """Toggle training mode and update asymmetric simulation budget."""
+        self.training = training
         self.mcts.training = training
         if training:
             self.simulations = getattr(self.config, 'COLLECTION_SIMULATIONS', getattr(self.config, 'NUM_SIMULATIONS', 20))
@@ -238,9 +241,17 @@ class MuZeroAgent(BaseAgent):
                          to avoid redundant initial_inference
             game_id: Identifier of the game environment
         """        
+        # Playout Cap Randomization (KataGo style) during training
+        sims = self.simulations
+        if getattr(config, 'PCR_ENABLED', False) and self.training:
+            if random.random() < getattr(config, 'PCR_FULL_PROBABILITY', 0.25):
+                sims = getattr(config, 'PCR_FULL_SIMULATIONS', 32)
+            else:
+                sims = getattr(config, 'PCR_FAST_SIMULATIONS', 4)
+
         # Use Enhanced MCTS for action generation
         actions, action_vector = self.mcts.generate_action(
-            self.simulations, 
+            sims, 
             observation=observation, 
             mask=mask,
             precomputed=precomputed,
