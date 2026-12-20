@@ -484,6 +484,9 @@ async def local_mode(args):
     from Models.agent_manager import create_custom_agent_setup
 
     print("=== Local High-Performance Training Mode (Direct GPU) ===")
+    if torch.cuda.is_available():
+        torch.set_float32_matmul_precision('high')
+        torch.backends.cudnn.benchmark = True
     cfg = _build_config(args)
     orch = TrainingOrchestrator(cfg)
 
@@ -582,14 +585,7 @@ async def local_mode(args):
                 if batch is None:
                     break
 
-                loss = orch.trainer.compute_loss(
-                    orch.current_model.model,
-                    batch[0], batch[1], batch[2], batch[3], batch[4], batch[5], batch[6],
-                    combats=[],
-                    train_step=orch.training_step,
-                    summary_writer=orch.summary_writer,
-                )
-                orch.trainer.train_network(
+                loss = orch.trainer.train_network(
                     batch,
                     combats=[],
                     agent=orch.current_model.model,
@@ -598,7 +594,8 @@ async def local_mode(args):
                 )
                 orch.training_step += 1
                 train_steps_this_cycle += 1
-                loss_history.append(loss.item())
+                loss_val = loss.item() if hasattr(loss, 'item') else float(loss)
+                loss_history.append(loss_val)
 
                 if orch.training_step % cfg.sync_steps == 0:
                     torch.save(orch.current_model.model.state_dict(), "./checkpoint/latest_model.pth")

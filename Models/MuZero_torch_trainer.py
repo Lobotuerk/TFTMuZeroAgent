@@ -33,7 +33,7 @@ class Trainer(object):
         observation, action, value, reward, policy, target_obs, bootstrap_depth = batch
         agent.train()
 
-        self.optimizer.zero_grad()
+        self.optimizer.zero_grad(set_to_none=True)
 
         device_type = 'cuda' if next(agent.parameters()).is_cuda else 'cpu'
         use_amp = getattr(config, 'USE_AMP', True) and (device_type == 'cuda' and torch.cuda.is_bf16_supported())
@@ -52,11 +52,22 @@ class Trainer(object):
         self.optimizer.step()
         self.scheduler.step()
 
+        return loss.detach()
+
     def compute_loss(self, agent, observation, action, target_value, target_reward, target_policy, target_obs, bootstrap_depth, combats, train_step, summary_writer):
 
         device = next(agent.parameters()).device
-        target_value = torch.from_numpy(target_value).float().to(device)
-        bootstrap_depth = torch.from_numpy(bootstrap_depth).float().to(device)
+        target_value = torch.as_tensor(target_value, dtype=torch.float32, device=device)
+        bootstrap_depth = torch.as_tensor(bootstrap_depth, dtype=torch.float32, device=device)
+        if not isinstance(observation, torch.Tensor):
+            observation = torch.as_tensor(observation, dtype=torch.float32, device=device)
+        else:
+            observation = observation.to(device)
+
+        if not isinstance(action, torch.Tensor):
+            action = torch.as_tensor(action, dtype=torch.float32, device=device)
+        else:
+            action = action.to(device)
 
         # initial step
         output = agent.initial_inference(observation)
@@ -94,13 +105,10 @@ class Trainer(object):
 
         accs = collections.defaultdict(list)
         # Policy is a concatenation of 3 independent blocks per ACTION_DIM
-        target_policy = torch.reshape(torch.tensor(np.array(target_policy)), (-1, num_target_steps, config.ACTION_CONCAT_SIZE)).to(device)
+        target_policy = torch.as_tensor(target_policy, dtype=torch.float32, device=device).reshape(-1, num_target_steps, config.ACTION_CONCAT_SIZE)
 
         # Convert target_reward to tensor on correct device
-        if not isinstance(target_reward, torch.Tensor):
-            target_reward = torch.from_numpy(target_reward).float().to(device)
-        else:
-            target_reward = target_reward.float().to(device)
+        target_reward = torch.as_tensor(target_reward, dtype=torch.float32, device=device)
 
         # Compute n-step bootstrap targets via backward accumulation
         # Flatten target_obs for batched inference
