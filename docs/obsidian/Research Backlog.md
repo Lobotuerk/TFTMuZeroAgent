@@ -84,10 +84,12 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-18: League Champion Trajectory Ingestion & Rapid Streaming Cycles
+### TASK-19: Decision Visualizer & Replay Scrubber (Phase 1 Engine & Web UI)
 - **Status**: `completed`
-- **Component**: `main.py`, `config.py`
+- **Component**: `ui/engine.py`, `ui/server.py`, `ui/index.html`, `tests/test_ui_engine.py`
 - **Resolution**:
-  - Connected `league_agent` to `orch.global_buffer` in `main.py`, aligning with SOTA multi-agent self-play literature (AlphaZero / AlphaStar / MuZero Reanalyze). Trajectories from historical tournament winners now act as expert behavioral demonstrations, doubling training data throughput per game with zero additional compute.
-  - Set default `CONCURRENT_GAMES = 4` so each collection batch finishes in ~65 seconds instead of 4.5 minutes, providing continuous live streaming updates to TensorBoard.
-- **Verification Metric**: Buffer ingest rate verified at > 3,200 transitions per 65-second cycle; all 211 unit and integration tests passing.
+  - Authored comprehensive architectural roadmap in `docs/obsidian/TFT Simulator Decision and Replay UI Design.md`.
+  - Built pure-Python decision state serialization in `ui/engine.py`: serializes full player board ($4 \times 7$ hexes with cost, stars, and items), 9-slot unit bench, 10-slot item bench, 5-card shop, active synergies, and lobby scoreboard.
+  - Implemented `ReplaySession` supporting instant scrubbing across recorded game trajectories.
+  - Built zero-dependency `ThreadingHTTPServer` REST API in `ui/server.py` and dark-themed single-page browser dashboard in `ui/index.html`.
+- **Verification Metric**: Tested native HTTP 200 response on `http://localhost:8000`; loaded and scrubbed `replays/demo_game.json`; all 214 unit and integration tests passing.
