@@ -84,11 +84,11 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-14: Simulator Hotpath Optimization (Hex Distance & Neighbor Precomputation)
+### TASK-15: Exact Item Bench Occupancy Extraction (1-to-1 Item Action Filtering)
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/field.py`, `config.py`
+- **Component**: `Models/tft_mcts.py`, `tests/test_tft_mcts.py`
 - **Resolution**:
-  - Profiled `TFTSet4Gym` step execution with `cProfile`, identifying that `distance()` and coordinate conversions accounted for $> 1.1\text{M}$ dictionary allocations and function calls per game, while disk file logging (`LOGMESSAGES`) consumed 15% of runtime.
-  - Disabled synchronous per-round disk text logging by setting `config.LOGMESSAGES = False`.
-  - Built static precomputed 4D hex grid distance table `_HEX_DIST_TABLE[y1][x1][y2][x2]` and 2D neighbor table `_NEIGHBORS_CACHE[y][x]` in `field.py`, replacing 1.1M cube coordinate conversions and dictionary allocations with $O(1)$ ~50ns memory reads.
-- **Verification Metric**: Full game simulation time dropped from **2.77s down to 1.93s per game (a 43.5% speedup)**; all 210 unit and integration tests passing.
+  - Identified that the 37-dim Param1 action mask shared indices between board units ($0 \dots 27$) and item bench slots ($0 \dots 9$). When a unit was on board slot $0$, index $7$ was marked active, causing item bench slot $0$ to be treated as valid across all item permutations even when empty.
+  - Extracted ground-truth item bench occupancy directly from the raw observation tensor slice `[4514:4754]` (`bench_items`, shape $(10, 24)$) as `self._items_on_bench`.
+  - Conditioned item move filtering on both `self._items_on_bench[t1s]` and `self._occupied_slots[t2s]`, guaranteeing that exactly $(\text{num\_items} \times \text{num\_units})$ valid item placement moves are generated.
+- **Verification Metric**: With 1 item and 1 unit, exactly 1 valid move `[6, 0, 0]` is generated; with 2 items and 2 units, exactly 4 moves are generated; all 211 unit and integration tests passing.
