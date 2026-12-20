@@ -526,6 +526,7 @@ async def local_mode(args):
 
     league_agent = MuZeroAgent(
         agent_name="League_Champion",
+        global_buffer=orch.global_buffer,
         training=False,
         simulations=config.COLLECTION_SIMULATIONS,
     )
