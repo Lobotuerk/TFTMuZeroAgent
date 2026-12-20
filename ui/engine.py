@@ -103,6 +103,7 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
         "num_units_in_play": int(getattr(player, "num_units_in_play", 0)),
         "win_streak": int(getattr(player, "win_streak", 0)),
         "loss_streak": int(getattr(player, "loss_streak", 0)),
+        "turns_for_combat": int(getattr(player, "turns_for_combat", 10)),
         "board": board_slots,
         "bench": bench_slots,
         "item_bench": item_slots,
@@ -230,11 +231,26 @@ class LiveGameSession:
             last_actions=self.last_actions,
         )
 
-    def step_human_action(self, action_3d: List[int]) -> Dict[str, Any]:
-        """Apply human action for player_0, query AI bots, and advance simulation."""
+    def step_human_action(self, action_3d: List[int], fast_forward_round: bool = False) -> Dict[str, Any]:
+        """Apply human action for player_0, query AI bots, and advance simulation.
+        If action is Pass [0, 0, 0] or fast_forward_round=True, fast-forwards all remaining
+        action slots so combat executes and the next round begins immediately.
+        """
+        is_pass = (list(action_3d) == [0, 0, 0])
+        should_fast_forward = is_pass or fast_forward_round
+
+        self._step_internal(action_3d)
+
+        if should_fast_forward:
+            while self.env.agents and getattr(self.env, "actions_taken", 0) != 0:
+                self._step_internal([0, 0, 0])
+
+        return self.get_snapshot()
+
+    def _step_internal(self, human_action: List[int]):
         actions = {}
         if "player_0" in self.env.agents and not self.terminated.get("player_0", False):
-            actions["player_0"] = [int(x) for x in action_3d]
+            actions["player_0"] = [int(x) for x in human_action]
         else:
             actions["player_0"] = [0, 0, 0]
 
@@ -254,8 +270,6 @@ class LiveGameSession:
         if self.env.agents:
             self.observations, rewards, self.terminated, _, _ = self.env.step(actions)
             self.step_index += 1
-
-        return self.get_snapshot()
 
     def reset(self) -> Dict[str, Any]:
         self.observations = self.env.reset()[0]
