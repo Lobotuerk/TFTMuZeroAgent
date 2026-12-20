@@ -389,10 +389,9 @@ class TFTState(MCTS_StateBase):
                        current_player=self.current_player, round_num=self.round_num + 1)
 
     def rollout(self) -> float:
-        """Estimate value of current state."""
-        if hasattr(self.value, 'item'):
-            return float(self.value.item())
-        return float(self.value)
+        """Estimate value of current state strictly in [0, 1]."""
+        val = float(self.value.item() if hasattr(self.value, 'item') else self.value)
+        return float(np.clip(val, 0.0, 1.0))
 
     def is_terminal(self) -> bool:
         return self.round_num > 50

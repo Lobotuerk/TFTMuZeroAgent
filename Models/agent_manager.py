@@ -223,7 +223,7 @@ class BatchInferenceServer:
             self.metrics_collector.record("thread_pool_wait", thread_wait)
 
         n = len(self.inference_times[type(agent)])
-        if n % 100 == 0:
+        if n % 100 == 0 and getattr(config, 'DEBUG', False):
             avg_time = np.mean(self.inference_times[type(agent)][-100:])
             avg_batch = np.mean(self.batch_sizes[type(agent)][-100:])
             print(f"[{type(agent).__name__}] avg inference: {avg_time*1000:.2f}ms  "

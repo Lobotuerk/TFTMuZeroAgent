@@ -73,12 +73,17 @@ class ReplayBuffer:
             return []
 
         replay_set = []
-        final_val = float(final_value)
+        val_scale = float(getattr(config, 'MAXIMUM_REWARD', 250.0))
+        if val_scale <= 0:
+            val_scale = 1.0
+
+        final_val = float(final_value) / val_scale
 
         returns = np.zeros(max_obs, dtype=np.float32)
         returns[-1] = final_val
         for i in reversed(range(max_obs - 1)):
-            returns[i] = self.rewards[i] + config.DISCOUNT * returns[i + 1]
+            rew = float(self.rewards[i]) / val_scale
+            returns[i] = rew + config.DISCOUNT * returns[i + 1]
 
         dummy_action = [0, 0, 0]
         from Models.action_conversion import action_3d_to_policy
