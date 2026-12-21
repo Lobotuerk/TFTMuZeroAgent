@@ -161,8 +161,8 @@
           <span id="v-gold" class="vital-val">0g</span>
         </div>
         <div class="vital-row">
-          <span>Level</span>
-          <span id="v-lvl" class="vital-val">2</span>
+          <span>Level & EXP</span>
+          <span id="v-lvl" class="vital-val" style="font-size: 0.8rem;">Lv 2</span>
         </div>
         <div class="vital-row">
           <span>Army Cap</span>
@@ -171,6 +171,10 @@
         <div class="vital-row">
           <span>Streak</span>
           <span id="v-streak" class="vital-val">0</span>
+        </div>
+        <div class="vital-row">
+          <span>Last Combat</span>
+          <span id="v-combat" class="vital-val" style="font-size: 0.75rem;">—</span>
         </div>
         <div class="vital-row">
           <span>Round Action Budget</span>
@@ -408,11 +412,26 @@
       document.getElementById("v-hp").textContent = player.health;
       document.getElementById("v-hp-bar").style.width = Math.max(0, Math.min(100, player.health)) + "%";
       document.getElementById("v-gold").textContent = player.gold + "g";
-      document.getElementById("v-lvl").textContent = player.level;
+      const expNeeded = player.exp_to_level !== undefined ? player.exp_to_level : 0;
+      const lvlCost = player.level_cost || 0;
+      document.getElementById("v-lvl").textContent = `Lv ${player.level} (${player.exp}/${lvlCost} XP) [${expNeeded} to Lv ${player.level + 1}]`;
       document.getElementById("v-units").textContent = `${player.num_units_in_play} / ${player.max_units}`;
       const streakText = player.win_streak > 0 ? `🔥 W${player.win_streak}` : (player.loss_streak > 0 ? `💀 L${player.loss_streak}` : "None");
       document.getElementById("v-streak").textContent = streakText;
       document.getElementById("v-actions-left").textContent = player.turns_for_combat !== undefined ? `${player.turns_for_combat} / 10` : "—";
+
+      const combat = player.last_combat;
+      let combatHtml = "—";
+      if (combat && combat.opponent) {
+        if (combat.won === true) {
+          combatHtml = `<span style="color:#2ecc71; font-weight:600;">⚔️ Won vs ${combat.opponent} (+0 dmg)</span>`;
+        } else if (combat.won === false) {
+          combatHtml = `<span style="color:#e74c3c; font-weight:600;">💔 Defeat vs ${combat.opponent} (-${combat.damage} HP)</span>`;
+        } else {
+          combatHtml = `<span style="color:#f1c40f; font-weight:600;">🤝 Draw vs ${combat.opponent} (-${combat.damage} HP)</span>`;
+        }
+      }
+      document.getElementById("v-combat").innerHTML = combatHtml;
     }
 
     function renderSynergies(synergies) {
@@ -596,7 +615,14 @@
       scoreboard.forEach(p => {
         const tab = document.createElement("div");
         tab.className = `player-tab ${p.player_id === selectedPlayer ? "active" : ""} ${p.is_alive ? "" : "dead"}`;
-        tab.onclick = () => { selectedPlayer = p.player_id; loadStep(currentStep); };
+        tab.onclick = () => {
+          selectedPlayer = p.player_id;
+          if (appMode === "live") {
+            if (currentSnapshot) updateUI(currentSnapshot);
+          } else {
+            loadStep(currentStep);
+          }
+        };
         tab.innerHTML = `
           <div class="tab-info">
             <strong>${p.label || p.player_id}</strong>

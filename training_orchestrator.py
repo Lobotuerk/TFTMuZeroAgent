@@ -348,6 +348,11 @@ class _GameWorker:
             await agent_manager.flush_all_buffers(final_values=scores, game_id=game_id)
 
             if record_trajectory_path and hasattr(env, "save_trajectory"):
+                if hasattr(env, "agent_names"):
+                    env.agent_names = {
+                        pid: getattr(a, "agent_name", getattr(a, "agent_type", type(a).__name__))
+                        for pid, a in agent_mapping.items()
+                    }
                 env.save_trajectory(record_trajectory_path)
 
             duration = time.time() - start_time

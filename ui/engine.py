@@ -129,13 +129,30 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
             })
     synergies.sort(key=lambda s: (s["tier"], s["count"]), reverse=True)
 
+    # Level costs and exp calculation
+    cur_level = int(getattr(player, "level", 1))
+    cur_exp = int(getattr(player, "exp", 0))
+    max_lvl = int(getattr(player, "max_level", 9))
+    lvl_costs = getattr(player, "level_costs", [0, 2, 2, 6, 10, 20, 36, 56, 80, 100])
+    target_cost = int(lvl_costs[cur_level]) if cur_level < len(lvl_costs) and cur_level < max_lvl else 0
+    exp_to_level = max(0, target_cost - cur_exp) if cur_level < max_lvl else 0
+
+    # Last combat outcome
+    last_combat = {
+        "won": getattr(player, "last_combat_won", None),
+        "opponent": getattr(player, "last_opponent_name", None),
+        "damage": int(getattr(player, "last_combat_damage", 0)),
+    }
+
     return {
         "player_id": player_id,
         "is_alive": is_alive,
         "health": int(getattr(player, "health", 0)),
         "gold": int(getattr(player, "gold", 0)),
-        "level": int(getattr(player, "level", 1)),
-        "exp": int(getattr(player, "exp", 0)),
+        "level": cur_level,
+        "exp": cur_exp,
+        "exp_to_level": exp_to_level,
+        "level_cost": target_cost,
         "exp_cost": int(getattr(player, "exp_cost", 4)),
         "max_units": int(getattr(player, "max_units", 1)),
         "num_units_in_play": int(getattr(player, "num_units_in_play", 0)),
@@ -143,6 +160,7 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
         "loss_streak": int(getattr(player, "loss_streak", 0)),
         "turns_for_combat": int(getattr(player, "turns_for_combat", 10)),
         "chosen": chosen_trait_name,
+        "last_combat": last_combat,
         "board": board_slots,
         "bench": bench_slots,
         "item_bench": item_slots,
@@ -207,6 +225,9 @@ class ReplaySession:
         self.steps = self.data.get("steps", [])
         self.metadata = self.data.get("metadata", {})
         self.total_steps = len(self.steps)
+        self.agent_labels = self.metadata.get("agent_names", {})
+        if not self.agent_labels:
+            self.agent_labels = {f"player_{i}": f"Seat {i}" for i in range(8)}
 
         # Pre-cache all step snapshots for instantaneous scrubber dragging
         self._snapshots: Dict[int, Dict[str, Any]] = {}
@@ -219,14 +240,14 @@ class ReplaySession:
 
         for idx, step_data in enumerate(self.steps):
             actions = step_data.get("actions", {})
-            snapshot = serialize_game_snapshot(env, idx, self.total_steps, last_actions=actions)
+            snapshot = serialize_game_snapshot(env, idx, self.total_steps, last_actions=actions, agent_labels=self.agent_labels)
             self._snapshots[idx] = snapshot
 
             if env.agents:
                 env.step(actions)
 
         # Final terminal state snapshot
-        self._snapshots[self.total_steps] = serialize_game_snapshot(env, self.total_steps, self.total_steps)
+        self._snapshots[self.total_steps] = serialize_game_snapshot(env, self.total_steps, self.total_steps, agent_labels=self.agent_labels)
         env.close()
 
     def get_snapshot(self, step_idx: int) -> Dict[str, Any]:
