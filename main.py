@@ -656,23 +656,43 @@ async def local_mode(args):
                 eval_mgr, _ = create_custom_agent_setup(eval_configs)
                 os.makedirs("./replays", exist_ok=True)
                 eval_traj_path = f"./replays/tournament_step_{orch.training_step}.json"
-                eval_worker = _GameWorker(worker_id=99)
-                eval_res = await eval_worker.run_game(eval_mgr, return_placements=True, record_trajectory_path=eval_traj_path)
-                eval_results = [eval_res]
+
+                # Run 4 tournament games in parallel to average out RNG variance
+                eval_workers = [_GameWorker(worker_id=90 + i) for i in range(4)]
+                eval_tasks = [
+                    w.run_game(
+                        eval_mgr,
+                        return_placements=True,
+                        record_trajectory_path=(eval_traj_path if i == 0 else None)
+                    )
+                    for i, w in enumerate(eval_workers)
+                ]
+                eval_results = await asyncio.gather(*eval_tasks)
+
+                muzero_placements = []
                 for er in eval_results:
                     for pid, place in er.placements.items():
                         if er.agent_mapping.get(pid) is orch.current_model:
-                            orch.summary_writer.add_scalar("evaluation/placement", place, orch.training_step)
-                            print(f"  >>> Step {orch.training_step} Tournament Placement: #{place} of 8", flush=True)
-                            final_traj_path = f"./replays/tournament_step_{orch.training_step}_rank{place}.json"
-                            if os.path.isfile(eval_traj_path):
-                                os.rename(eval_traj_path, final_traj_path)
-                                print(f"[Replay] Saved tournament match replay to: {final_traj_path}", flush=True)
-                            if place <= 3:
-                                champ_path = f"./checkpoint/league/champ_step_{orch.training_step}_rank{place}.pth"
-                                torch.save(orch.current_model.model.state_dict(), champ_path)
-                                print(f"[League] Promoted new champion to league pool: {champ_path}", flush=True)
-                                orch._prune_checkpoints("./checkpoint/league", "champ_*.pth", max_keep=8)
+                            muzero_placements.append(place)
+
+                if muzero_placements:
+                    mean_place = float(np.mean(muzero_placements))
+                    orch.summary_writer.add_scalar("evaluation/placement", mean_place, orch.training_step)
+                    print(f"  >>> Step {orch.training_step} Tournament Placements (4 Games): {muzero_placements} | Mean: #{mean_place:.2f} of 8", flush=True)
+
+                    rank_str = f"rank{mean_place:.1f}".replace(".", "_")
+                    final_traj_path = f"./replays/tournament_step_{orch.training_step}_{rank_str}.json"
+                    if os.path.isfile(eval_traj_path):
+                        os.rename(eval_traj_path, final_traj_path)
+                        print(f"[Replay] Saved tournament match replay to: {final_traj_path}", flush=True)
+
+                    # Only promote to league pool if mean placement across all 4 games is on the podium (<= 3.5)
+                    if mean_place <= 3.5:
+                        champ_path = f"./checkpoint/league/champ_step_{orch.training_step}_{rank_str}.pth"
+                        torch.save(orch.current_model.model.state_dict(), champ_path)
+                        print(f"[League] Promoted new consistent champion to league pool: {champ_path} (Mean Rank: #{mean_place:.2f})", flush=True)
+                        orch._prune_checkpoints("./checkpoint/league", "champ_*.pth", max_keep=8)
+
                 eval_mgr.shutdown()
                 orch.current_model.set_training(True)
                 _refresh_league_opponents()
