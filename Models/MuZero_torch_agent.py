@@ -204,8 +204,12 @@ class MuZeroAgent(BaseAgent):
 
     def load_weights(self, weights_path: str):
         """Load model weights from a specified path"""
-        weights = torch.load(weights_path, map_location=self.model.device)
-        self.model.load_state_dict(weights)
+        try:
+            device = next(self.model.parameters()).device
+        except Exception:
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        weights = torch.load(weights_path, map_location=device)
+        self.load_weights_from_state_dict(weights)
         print(f"Weights loaded successfully from {weights_path}")
     
     def _select_action_impl(self, 
