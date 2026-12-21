@@ -84,13 +84,10 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-26: Zero-Roll Shop Pool Sampling Fix (Eliminate Blank Shop Cards)
+### TASK-27: Tournament Evaluation _GameWorker Import & Action Flattening Fix
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/pool.py`
+- **Component**: `main.py`, `training_orchestrator.py`
 - **Resolution**:
-  - Investigated the root cause of randomly empty shop cards appearing upon rerolls.
-  - Discovered an off-by-one boundary bug in `pool.sample()`: when picking a champion from the cost pool, `ranPoolInt = random.randint(0, total - 1)` could roll `0`.
-  - The legacy while-loop was structured as `while counter < ranPoolInt: ...`. When `ranPoolInt == 0`, `0 < 0` evaluated to `False` immediately, leaving `counterIndex == 0`.
-  - Line 132 evaluated `if counterIndex > 0: ... else: " "`, causing rolls where `ranPoolInt == 0` to return `" "` (an empty card slot). Across 50,000 rolls, this caused ~153 empty cards (~1 in 65 rerolls).
-  - Replaced the flawed accumulation loop with Python's native C-optimized `random.choices(available_champs, weights=available_weights, k=1)[0]` with automatic cost tier fallbacks.
-- **Verification Metric**: Verified 0 empty shop cards across 50,000 consecutive rolls; all 216 unit and integration tests passing.
+  - Imported `_GameWorker` in `main.py`'s `local_mode` function to fix `NameError: name '_GameWorker' is not defined`.
+  - Fixed action unpacking in `_GameWorker.run_game()` by flattening action tensors with `np.asarray(action).flatten()[:3]`, gracefully handling baseline agents that return nested arrays (e.g. `[[2, 17, 11]]`).
+- **Verification Metric**: Verified end-to-end tournament execution at step 27, saving `./replays/tournament_step_27_rank3.json` and promoting `./checkpoint/league/champ_step_27_rank3.pth`; all 216 unit and integration tests passing.
