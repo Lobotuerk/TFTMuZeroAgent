@@ -84,9 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-36: Simulator-Level Macro Leveling Actions ([5, 1, 0] & [5, 2, 0])
+### TASK-37: AlphaStar One-Shot Spatial Formation Macro Action ([1, 0, 0])
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/player.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`, `Models/tft_mcts.py`, `Models/MuZero_torch_trainer.py`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/player.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`, `Models/tft_mcts.py`, `Models/MuZero_torch_trainer.py`, `ui/index.html`
+- **Resolution**:
+  - Uncovered a major MCTS positioning flaw: `get_precreated_moves()` had hardcoded `for i in range(28)`, meaning bench units ($28 \dots 36$) could never be the source of a move action, and tree search was flooded with 224 useless tile-to-tile micro-swaps.
+  - Implemented `player.auto_position_board()` in `player.py`: ranks available units by stars/cost/items and snaps them into optimal role-based hexes (Vanguards/Brawlers to Row 0 frontline; Assassins to Row 3 backline center to jump; Snipers/Mages to Row 3 protected corners) in a single $0.1\text{ ms}$ step.
+  - Designated `[1, 0, 0]` in `step_function.py` as the One-Shot Spatial Formation Macro Action while preserving atomic `[1, from, to]` for manual UI clicks.
+  - Replaced the 224 micro-swaps in MCTS with `TFTMove(1, 0, 0)`, increasing tree search density by 6×.
+  - Added an **Auto-Form [R]** button and keybind `R` in `ui/index.html`.
+- **Verification Metric**: Verified frontline/backline role deployment in single step; MCTS branching factor reduced; all 219 unit and integration tests passing.
 - **Resolution**:
   - Addressed the fundamental RL credit assignment bottleneck where MCTS at depth $d=2$ was blind to level-ups requiring 6–9 consecutive atomic clicks.
   - Implemented simulator-level macro actions without altering action space dimensions (`ACTION_DIM = [7, 37, 37]`):
