@@ -84,12 +84,11 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-21: Live Arena Shop Buy Translation, Positioning (Move/Swap), and Sell Controls
+### TASK-22: Shop Card Index Contract Alignment & Chosen Card Collision Fix
 - **Status**: `completed`
-- **Component**: `ui/engine.py`, `ui/index.html`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`, `ui/engine.py`
 - **Resolution**:
-  - **Shop Buy Translation**: Fixed simulator contract mismatch where `batch_shop` expects a global champion ID ($0 \dots 58$) rather than the UI shop slot index ($0 \dots 4$). In `LiveGameSession.step_human_action`, shop card clicks are now automatically translated via `player.shop_elems[slot_idx]`, deducting gold, removing the card from the shop, and deploying it to the bench.
-  - **Click-to-Move / Reposition / Swap**: Added interactive unit positioning across the $4 \times 7$ hex board (slots $0 \dots 27$) and the 9-slot bench (slots $28 \dots 36$). Clicking any champion highlights it with a glowing blue border; clicking any destination tile sends `[1, selected_idx, destination_idx]`, instantly moving or swapping units.
-  - **Unit Selling**: Added a dedicated "Sell Unit [E]" button and keyboard shortcut (`E` / `Backspace`) that issues `[3, selected_idx, 0]`, refunding gold and clearing the tile.
-  - **Item Equipping**: Clicking an item on the 10-slot item bench and then clicking any living champion issues `[6, item_idx, target_idx]`, equipping the item.
-- **Verification Metric**: Verified buy, move, and sell actions through API and simulator state; all 215 unit and integration tests passing.
+  - Uncovered a legacy architectural bug in `step_function.batch_shop()`: the simulator was searching for cards by champion ID ($0 \dots 58$) using `np.where(player.shop_elems == shop_action)[0][0]`.
+  - When both a normal champion and its Chosen counterpart (or two identical champions) rolled into the shop simultaneously, both had identical champion IDs (e.g. `13` for Garen and `garen_vanguard_c`), causing `np.where()[0][0]` to always collide and fail to purchase the Chosen card or duplicate card.
+  - Refactored `batch_shop()` to natively accept direct slot indices ($0 \dots 4$, matching `action_mask[7:12]` and MCTS actions) with legacy fallback for IDs $\ge 5$.
+- **Verification Metric**: Verified independent purchasing of normal and chosen versions of the same champion when appearing in the same shop; all 215 unit and integration tests passing.
