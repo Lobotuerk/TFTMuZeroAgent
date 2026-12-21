@@ -70,6 +70,7 @@ RESULTS_PATH = './Checkpoints'
 
 LOG_COMBAT = False
 LOGMESSAGES = False
+LOG_DIR = './logs'
 
 BATCHED_INFERENCE_THRESHOLD = 64
 
