@@ -84,12 +84,13 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-24: Checkpoint Compatibility & Legacy Shop Contract Remediation
+### TASK-25: Live Arena Checkpoint Opponents Integration
 - **Status**: `completed`
-- **Component**: `Models/MuZero_torch_agent.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`
+- **Component**: `ui/engine.py`, `ui/index.html`
 - **Resolution**:
-  - Analyzed checkpoint compatibility after fixing the `batch_shop()` card index contract.
-  - Confirmed that the neural network architecture (`ACTION_DIM = [7, 37, 37]`), action mask (`action_mask[7:12]`), and MCTS action generator (`TFTMove(2, 0..4, 0)`) have always targeted shop slots $0 \dots 4$.
-  - Fixed `MuZeroAgent.load_weights()` device parameter resolution. Verified that all checkpoints load with zero missing or unexpected keys.
-  - Explained that while checkpoints load and run without crashing, the policy head's prior expectations for buy actions previously suffered from the simulator mapping $0 \dots 4$ to Champion IDs $0 \dots 4$ (Aatrox, Ahri, Akali, Annie, Aphelios). The agent can now buy all 58 champions from any shop slot, and fine-tuning from `latest_model.pth` rapidly adapts the buy distribution while preserving representation and value calibration.
-- **Verification Metric**: Verified `latest_model.pth` loads and executes MCTS inference without error; all 216 unit and integration tests passing.
+  - Initially, `LiveGameSession` used lightweight heuristic baselines for rapid UI testing.
+  - Connected `player_1` directly to `MuZeroAgent(training=False)` loaded with `./checkpoint/latest_model.pth`.
+  - Connected `player_2` to `MuZeroAgent(training=False)` loaded with the top historical tournament champion from `./checkpoint/league/*.pth`.
+  - Populated remaining seats with diverse baselines (`CultistAgent`, `DivineAgent`, `WarlordAgent`, `RandomAgent`).
+  - Added live agent labels to the leaderboard scoreboard (`Human (You)`, `MuZero (Latest)`, `Champ (...)`, `Divine Bot`, etc.).
+- **Verification Metric**: Verified weights loading from both `./checkpoint/latest_model.pth` and `./checkpoint/league/*.pth`; all 216 unit and integration tests passing.
