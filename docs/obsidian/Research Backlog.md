@@ -84,10 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-27: Tournament Evaluation _GameWorker Import & Action Flattening Fix
+### TASK-28: Anti-Cycling Meta-Archetypes (Ninja/Elderwood/Vanguard/Duelist) & Dual League Rotation
 - **Status**: `completed`
-- **Component**: `main.py`, `training_orchestrator.py`
+- **Component**: `Models/Common_agents.py`, `main.py`
 - **Resolution**:
-  - Imported `_GameWorker` in `main.py`'s `local_mode` function to fix `NameError: name '_GameWorker' is not defined`.
-  - Fixed action unpacking in `_GameWorker.run_game()` by flattening action tensors with `np.asarray(action).flatten()[:3]`, gracefully handling baseline agents that return nested arrays (e.g. `[[2, 17, 11]]`).
-- **Verification Metric**: Verified end-to-end tournament execution at step 27, saving `./replays/tournament_step_27_rank3.json` and promoting `./checkpoint/league/champ_step_27_rank3.pth`; all 216 unit and integration tests passing.
+  - Addressed multi-agent "Rock-Paper-Scissors" policy cycling by eliminating all random agents from the training lobby and replacing them with diverse SOTA Set 4 meta-archetypes.
+  - Implemented 4 new meta-archetype heuristic agents in `Models/Common_agents.py`:
+    - `NinjaAssassinAgent`: Bursts squishy backlines with Akali, Zed, Kennen, Shen, and Assassins.
+    - `ElderwoodBrawlerAgent`: Durable frontline stats paired with carries (Ashe, Nunu, Sett).
+    - `VanguardMysticAgent`: Late-game dual armor and magic-resist brick wall.
+    - `DuelistExileAgent`: Early attack-speed tempo around Yasuo scaling into legendaries (Yone, Lee Sin).
+  - Configured training lobby with 2 Active Learners, 2 Distinct Historical League Champions (`league_agent_1`, `league_agent_2`), and 4 randomly sampled meta-archetypes from the 7 Set 4 compositions. Rotating champion weights after every milestone evaluation forces the learner toward the true Nash Equilibrium across all strategies.
+- **Verification Metric**: Verified diverse lobby generation; all 216 unit and integration tests passing.
