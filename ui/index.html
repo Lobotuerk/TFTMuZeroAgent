@@ -593,7 +593,7 @@
         tab.onclick = () => { selectedPlayer = p.player_id; loadStep(currentStep); };
         tab.innerHTML = `
           <div class="tab-info">
-            <strong>${p.player_id}</strong>
+            <strong>${p.label || p.player_id}</strong>
             <span style="color: var(--text-muted); font-size: 0.72rem;">Lv ${p.level} • ${p.gold}g</span>
           </div>
           <div class="tab-hp" style="color: ${p.health > 50 ? "#2ecc71" : (p.health > 20 ? "#f1c40f" : "#e74c3c")};">

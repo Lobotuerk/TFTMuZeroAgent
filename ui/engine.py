@@ -9,6 +9,8 @@ import os
 import time
 from typing import Dict, Any, List, Optional
 
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 try:
     from TFTSet4Gym.tft_set4_gym.stats import COST
     from TFTSet4Gym.tft_set4_gym.tft_simulator import parallel_env
@@ -139,7 +141,8 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
 
 
 def serialize_game_snapshot(env: Any, step_idx: int, total_steps: int,
-                            last_actions: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                            last_actions: Optional[Dict[str, Any]] = None,
+                            agent_labels: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Capture full 8-player state snapshot of current planning phase."""
     shops = getattr(getattr(env, "step_function", None), "shops", {})
 
@@ -158,8 +161,10 @@ def serialize_game_snapshot(env: Any, step_idx: int, total_steps: int,
         p_serialized = serialize_player(pid, player, shop, is_alive=alive)
         players_dict[pid] = p_serialized
 
+        label = (agent_labels or {}).get(pid, pid)
         scoreboard.append({
             "player_id": pid,
+            "label": label,
             "health": p_serialized["health"],
             "level": p_serialized["level"],
             "gold": p_serialized["gold"],
@@ -175,6 +180,7 @@ def serialize_game_snapshot(env: Any, step_idx: int, total_steps: int,
         "scoreboard": scoreboard,
         "players": players_dict,
         "last_actions": last_actions or {},
+        "agent_labels": agent_labels or {},
     }
 
 
@@ -231,8 +237,9 @@ class ReplaySession:
 class LiveGameSession:
     """Manages an interactive game where player_0 is controlled by a human and seats 1..7 by AI."""
 
-    def __init__(self):
-        from Models.Common_agents import RandomAgent, CultistAgent, DivineAgent
+    def __init__(self, load_latest_muzero: bool = True):
+        import glob
+        from Models.Common_agents import RandomAgent, CultistAgent, DivineAgent, WarlordAgent
         self.env = parallel_env()
         self.observations = self.env.reset()[0]
         self.step_index = 0
@@ -240,14 +247,54 @@ class LiveGameSession:
         self.terminated: Dict[str, bool] = {pid: False for pid in self.env.possible_agents}
 
         self.bots: Dict[str, Any] = {}
-        for i in range(1, 8):
-            pid = f"player_{i}"
-            if i in (1, 2):
-                self.bots[pid] = CultistAgent()
-            elif i in (3, 4):
-                self.bots[pid] = DivineAgent()
-            else:
-                self.bots[pid] = RandomAgent(f"Bot_{i}")
+        self.agent_labels: Dict[str, str] = {"player_0": "Human (You)"}
+
+        # Seat 1: Latest MuZero Checkpoint
+        if load_latest_muzero:
+            try:
+                from Models.MuZero_torch_agent import MuZeroAgent
+                muzero_latest = MuZeroAgent(agent_name="MuZero_Latest", training=False, simulations=15)
+                ckpt_path = os.path.join(ROOT_DIR, "checkpoint", "latest_model.pth")
+                if os.path.isfile(ckpt_path):
+                    muzero_latest.load_weights(ckpt_path)
+                    self.bots["player_1"] = muzero_latest
+                    self.agent_labels["player_1"] = "MuZero (Latest)"
+            except Exception as e:
+                print(f"Could not load MuZero_Latest for player_1: {e}")
+
+        # Seat 2: Historical League Champion Checkpoint
+        if load_latest_muzero:
+            try:
+                from Models.MuZero_torch_agent import MuZeroAgent
+                league_files = sorted(glob.glob(os.path.join(ROOT_DIR, "checkpoint", "league", "*.pth")))
+                if league_files:
+                    champ_file = league_files[0]
+                    muzero_champ = MuZeroAgent(agent_name="League_Champ", training=False, simulations=15)
+                    muzero_champ.load_weights(champ_file)
+                    self.bots["player_2"] = muzero_champ
+                    champ_name = os.path.basename(champ_file).replace(".pth", "")
+                    self.agent_labels["player_2"] = f"Champ ({champ_name[:12]})"
+            except Exception as e:
+                print(f"Could not load League Champion for player_2: {e}")
+
+        # Remaining seats: Heuristics & Baselines
+        if "player_1" not in self.bots:
+            self.bots["player_1"] = CultistAgent()
+            self.agent_labels["player_1"] = "Cultist Bot"
+        if "player_2" not in self.bots:
+            self.bots["player_2"] = CultistAgent()
+            self.agent_labels["player_2"] = "Cultist Bot"
+
+        self.bots["player_3"] = DivineAgent()
+        self.agent_labels["player_3"] = "Divine Bot"
+        self.bots["player_4"] = WarlordAgent()
+        self.agent_labels["player_4"] = "Warlord Bot"
+        self.bots["player_5"] = CultistAgent()
+        self.agent_labels["player_5"] = "Cultist Bot"
+        self.bots["player_6"] = RandomAgent("Random_1")
+        self.agent_labels["player_6"] = "Random Bot"
+        self.bots["player_7"] = RandomAgent("Random_2")
+        self.agent_labels["player_7"] = "Random Bot"
 
     def get_snapshot(self) -> Dict[str, Any]:
         return serialize_game_snapshot(
@@ -255,6 +302,7 @@ class LiveGameSession:
             step_idx=self.step_index,
             total_steps=max(self.step_index, 1),
             last_actions=self.last_actions,
+            agent_labels=self.agent_labels,
         )
 
     def step_human_action(self, action_3d: List[int], fast_forward_round: bool = False) -> Dict[str, Any]:
