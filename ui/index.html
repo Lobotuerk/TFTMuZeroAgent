@@ -183,7 +183,7 @@
         </div>
         <div class="vital-row">
           <span>Round Action Budget</span>
-          <span id="v-actions-left" class="vital-val">30 / 30</span>
+          <span id="v-actions-left" class="vital-val">20 / 20</span>
         </div>
       </div>
 
@@ -455,7 +455,7 @@
       document.getElementById("v-units").textContent = `${player.num_units_in_play} / ${player.max_units}`;
       const streakText = player.win_streak > 0 ? `🔥 W${player.win_streak}` : (player.loss_streak > 0 ? `💀 L${player.loss_streak}` : "None");
       document.getElementById("v-streak").textContent = streakText;
-      document.getElementById("v-actions-left").textContent = player.turns_for_combat !== undefined ? `${player.turns_for_combat} / 30` : "—";
+      document.getElementById("v-actions-left").textContent = player.turns_for_combat !== undefined ? `${player.turns_for_combat} / 20` : "—";
 
       const combat = player.last_combat;
       let combatHtml = "—";
