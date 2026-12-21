@@ -117,4 +117,7 @@ libdevice.10.bc
 # Codegraph
 .codegraph/
 
+# Tournament generated replays
+replays/tournament_*.json
+
 
