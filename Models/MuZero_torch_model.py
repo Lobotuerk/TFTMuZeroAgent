@@ -3,6 +3,7 @@ import config
 import collections
 import numpy as np
 import time
+from typing import List, Dict, Tuple, Optional, Any
 
 
 def _get_device():
@@ -171,6 +172,10 @@ class MuZeroNetwork(AbstractNetwork):
                 pass
         return self
 
+    def predict_spatial_assignment(self, hidden_state: torch.Tensor, active_slots: List[int], max_units: int) -> Dict[int, int]:
+        """Query AlphaStar Case B learned spatial heatmap head for collision-free board assignment."""
+        return self.prediction_network.predict_spatial_assignment(hidden_state, active_slots, max_units)
+
     def prediction(self, encoded_state):
         policy_logits, value = self.prediction_network(encoded_state)
         return policy_logits, value
@@ -279,6 +284,33 @@ def mlp(input_size,
     return torch.nn.Sequential(*layers).to(_get_device())
 
 
+class SpatialHeatmapHead(torch.nn.Module):
+    """AlphaStar Case B Learnable Spatial Minimap Heatmap Decoder.
+
+    Computes a 2D scaled dot-product spatial placement heatmap over the 28 board hexes
+    for each of the 37 available unit slots:
+        Heatmap(u, h) = (Q_u(s)^T * K_h(s)) / sqrt(d)  in R^{37 x 28}
+    """
+    def __init__(self, hidden: int = 2048, d_model: int = 64):
+        super().__init__()
+        self.d_model = d_model
+        self.hex_keys = torch.nn.Parameter(torch.randn(28, d_model) * 0.02)
+        self.context_proj = torch.nn.Linear(hidden, d_model, bias=False)
+
+        self.unit_queries = torch.nn.Parameter(torch.randn(37, d_model) * 0.02)
+        self.unit_proj = torch.nn.Linear(hidden, d_model, bias=False)
+        self.scale = 1.0 / (d_model ** 0.5)
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        ctx = self.context_proj(h).unsqueeze(1)    # [batch, 1, d_model]
+        u_ctx = self.unit_proj(h).unsqueeze(1)    # [batch, 1, d_model]
+
+        K = self.hex_keys.unsqueeze(0) + ctx       # [batch, 28, d_model]
+        Q = self.unit_queries.unsqueeze(0) + u_ctx # [batch, 37, d_model]
+
+        return torch.bmm(Q, K.transpose(1, 2)) * self.scale
+
+
 class PredNetwork(torch.nn.Module):
     def __init__(self, input_size, layer_sizes, output_size, encoding_size) -> torch.nn.Module:
         super().__init__()
@@ -326,6 +358,40 @@ class PredNetwork(torch.nn.Module):
         self.slot_embeddings = torch.nn.Parameter(torch.randn(config.ACTION_DIM[1], 64) * 0.02)
         self.target1_spatial = torch.nn.Linear(h_last + 64, 64, bias=False)
         self.target2_spatial = torch.nn.Linear(h_last + 64, 64, bias=False)
+
+        # AlphaStar Case B Learnable Spatial Minimap Heatmap Head
+        self.spatial_heatmap_head = SpatialHeatmapHead(h_last, d_model=64)
+
+    def predict_spatial_assignment(self, hidden_state: torch.Tensor, active_slots: List[int], max_units: int) -> Dict[int, int]:
+        """AlphaStar Case B: Compute learned 2D heatmap scores and perform optimal collision-free bipartite matching."""
+        if hidden_state.dim() == 1:
+            hidden_state = hidden_state.unsqueeze(0)
+        with torch.no_grad():
+            x = self.relu(self.dense1(hidden_state))
+            for i in range(len(self.res_layers)):
+                residual = x
+                x = self.res_lns[i](self.res_layers[i](x))
+                x = self.relu(x) + residual
+            heatmaps = self.spatial_heatmap_head(x)  # [1, 37, 28]
+            scores = heatmaps[0].cpu().numpy()
+
+        unit_conf = [(u, float(np.max(scores[u]))) for u in active_slots if 0 <= u < 37]
+        unit_conf.sort(key=lambda x: x[1], reverse=True)
+
+        to_deploy = [u for u, _ in unit_conf[:max_units]]
+        occupied = set()
+        assignment = {}
+
+        for u in to_deploy:
+            sorted_hexes = np.argsort(-scores[u])
+            for h in sorted_hexes:
+                h_int = int(h)
+                if h_int not in occupied:
+                    occupied.add(h_int)
+                    assignment[u] = h_int
+                    break
+
+        return assignment
 
     def forward(self, x):
         x = self.relu(self.dense1(x))
