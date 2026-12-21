@@ -84,11 +84,12 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-20: Visualizer Phase 2 & 5 (Tournament Auto-Recorder & Live Play Arena)
+### TASK-21: Live Arena Shop Buy Translation, Positioning (Move/Swap), and Sell Controls
 - **Status**: `completed`
-- **Component**: `main.py`, `training_orchestrator.py`, `ui/engine.py`, `ui/server.py`, `ui/index.html`, `tests/test_ui_engine.py`
+- **Component**: `ui/engine.py`, `ui/index.html`
 - **Resolution**:
-  - **Phase 2 (Trajectory Auto-Saver)**: Added `record_trajectory_path` to `_GameWorker.run_game()` in `training_orchestrator.py`. Every milestone tournament evaluation match in `main.py` is now automatically recorded via `GameRecorder` and saved directly to `./replays/tournament_step_<step>_rank<place>.json`, making top-podium agent games instantly selectable in the visualizer dropdown.
-  - **Phase 5 (Interactive Human vs. Agent Arena)**: Built `LiveGameSession` in `ui/engine.py` and REST endpoints `POST /api/live/reset` and `POST /api/live/action` in `ui/server.py`.
-  - **Frontend Live Controls**: Added a "Mode: Interactive Live Play" toggle in `ui/index.html` with click-to-buy shop cards, Reroll, Buy XP, Pass / End Turn buttons, and keyboard hotkeys (`1-5` for shop cards, `D` to reroll, `F` to buy XP, `Space` to end turn).
-- **Verification Metric**: Verified live human action execution via API; all 215 unit and integration tests passing.
+  - **Shop Buy Translation**: Fixed simulator contract mismatch where `batch_shop` expects a global champion ID ($0 \dots 58$) rather than the UI shop slot index ($0 \dots 4$). In `LiveGameSession.step_human_action`, shop card clicks are now automatically translated via `player.shop_elems[slot_idx]`, deducting gold, removing the card from the shop, and deploying it to the bench.
+  - **Click-to-Move / Reposition / Swap**: Added interactive unit positioning across the $4 \times 7$ hex board (slots $0 \dots 27$) and the 9-slot bench (slots $28 \dots 36$). Clicking any champion highlights it with a glowing blue border; clicking any destination tile sends `[1, selected_idx, destination_idx]`, instantly moving or swapping units.
+  - **Unit Selling**: Added a dedicated "Sell Unit [E]" button and keyboard shortcut (`E` / `Backspace`) that issues `[3, selected_idx, 0]`, refunding gold and clearing the tile.
+  - **Item Equipping**: Clicking an item on the 10-slot item bench and then clicking any living champion issues `[6, item_idx, target_idx]`, equipping the item.
+- **Verification Metric**: Verified buy, move, and sell actions through API and simulator state; all 215 unit and integration tests passing.
