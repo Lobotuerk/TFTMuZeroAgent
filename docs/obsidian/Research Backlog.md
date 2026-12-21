@@ -84,9 +84,14 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-39: AlphaStar Case B Learnable Item Heatmap Decoder & 49-Action MCTS Collapse
+### TASK-40: Calibrated Action Budget Optimization (ACTIONS_PER_TURN = 20)
 - **Status**: `completed`
-- **Component**: `Models/MuZero_torch_model.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/player.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`, `Models/tft_mcts.py`, `Models/MuZero_torch_trainer.py`, `ui/index.html`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/config.py`, `config.py`, `ui/index.html`
+- **Resolution**:
+  - Following the collapse of the MCTS action space into one-shot macro actions (`[5, 1, 0]` Macro Level Up, `[1, 0, 0]` AlphaStar Spatial Auto-Formation, and `[6, 0, 0]` Item Bipartite Auto-Equip), an aggressive roll-down now requires at most ~15–18 total actions (1 level macro, 10 rerolls, 5 buys, 1 auto-form, 1 auto-equip).
+  - Decreased `ACTIONS_PER_TURN` from 30 down to 20 across `TFTSet4Gym/tft_set4_gym/config.py`, `config.py`, and `ui/index.html`.
+  - Reduces total steps per game from ~930 down to ~620 (a 33% step reduction), cutting match completion time by a third and lifting collection throughput from ~43 matches/hr to ~65+ matches/hr while still providing ample room for full roll-downs.
+- **Verification Metric**: Verified full game simulation in 620 steps; all 219 unit and integration tests passing.
 - **Resolution**:
   - Implemented `ItemHeatmapHead` in `PredNetwork`: computes a 2D scaled dot-product affinity matrix between the 10 item bench slots and 37 champion slots:
     $$\text{ItemHeatmap}(i, c) = \frac{Q_{\text{item}}(s)_i^\top K_{\text{champ}}(s)_c}{\sqrt{d}} \in \mathbb{R}^{10 \times 37}$$
