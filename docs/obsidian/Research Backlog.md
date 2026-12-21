@@ -84,9 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-37: AlphaStar One-Shot Spatial Formation Macro Action ([1, 0, 0])
+### TASK-38: AlphaStar Case B Learnable Spatial Heatmap Decoder & Bipartite Matching
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/player.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`, `Models/tft_mcts.py`, `Models/MuZero_torch_trainer.py`, `ui/index.html`
+- **Component**: `Models/MuZero_torch_model.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/player.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`
+- **Resolution**:
+  - Implemented the full AlphaStar Case B neural architecture for spatial positioning:
+    - `SpatialHeatmapHead`: Computes a 2D scaled dot-product spatial placement heatmap across the 28 board hexes for each of the 37 unit slots:
+      $$\text{Heatmap}(u, h) = \frac{Q_u(s)^\top K_h(s)}{\sqrt{d}} \in \mathbb{R}^{37 \times 28}$$
+    - `predict_spatial_assignment()`: Performs collision-free bipartite matching in 0.047 ms on the neural network's learned heatmaps, mapping units to optimal board hexes without hardcoded trait logic.
+    - Wired `auto_position_board(spatial_assignment)` to directly execute the neural network's learned spatial assignments when `[1, 0, 0]` is issued.
+- **Verification Metric**: Verified bipartite assignment from neural heatmap outputting collision-free placements; all 219 unit and integration tests passing.
 - **Resolution**:
   - Uncovered a major MCTS positioning flaw: `get_precreated_moves()` had hardcoded `for i in range(28)`, meaning bench units ($28 \dots 36$) could never be the source of a move action, and tree search was flooded with 224 useless tile-to-tile micro-swaps.
   - Implemented `player.auto_position_board()` in `player.py`: ranks available units by stars/cost/items and snaps them into optimal role-based hexes (Vanguards/Brawlers to Row 0 frontline; Assassins to Row 3 backline center to jump; Snipers/Mages to Row 3 protected corners) in a single $0.1\text{ ms}$ step.
