@@ -151,9 +151,13 @@ def get_precreated_moves(player_id: str) -> List[TFTMove]:
             return _GLOBAL_MOVES_CACHE[player_id]
             
         actions = []
-        # Pass (0), Roll (4), Level (5)
-        for i in [0, 4, 5]:
+        # Pass (0), Roll (4)
+        for i in [0, 4]:
             actions.append(TFTMove(i, 0, 0, index=i, player_id=player_id))
+
+        # Level Up (5): Atomic (0), Macro Next Level (1), Macro Interest (2)
+        for t1 in [0, 1, 2]:
+            actions.append(TFTMove(5, t1, 0, index=5, player_id=player_id))
         
         # Buy: 5 shop slots
         for i in range(5):
@@ -516,6 +520,11 @@ class TFTState(MCTS_StateBase):
             item_mask[:10] = t1_mask[:10]
         item_probs = _masked_softmax(t1_logits, item_mask)
 
+        # Level up mode distribution: conditioned on atomic (0), macro next level (1), macro interest (2)
+        level_mask = np.zeros(dims[1], dtype=bool)
+        level_mask[:3] = True
+        level_probs = _masked_softmax(t1_logits, level_mask)
+
         # Unit sell / move source distribution: conditioned on real occupied slots
         unit_probs = _masked_softmax(t1_logits, t1_mask)
 
@@ -529,9 +538,13 @@ class TFTState(MCTS_StateBase):
 
             p_type = type_probs[a_type] if 0 <= a_type < dims[0] else 0.0
 
-            if a_type in (0, 4, 5):
-                # Pass, Reroll, Level: no target parameters required!
+            if a_type in (0, 4):
+                # Pass, Reroll: no target parameters required!
                 scores[i] = p_type
+            elif a_type == 5:
+                # Level Up: P(Level) * P(Mode | Level)
+                p_mode = level_probs[t1] if 0 <= t1 < 3 else 1.0
+                scores[i] = p_type * p_mode
             elif a_type == 2:
                 # Buy: P(Buy) * P(ShopSlot | Buy)
                 p_shop = buy_probs[t1] if 0 <= t1 < 5 else 0.0

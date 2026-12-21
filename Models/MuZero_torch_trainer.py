@@ -168,8 +168,8 @@ class Trainer(object):
             # Determine target action type per batch element to gate target heads
             target_types = torch.argmax(target_blocks[0], dim=-1)
 
-            # Block 1 (Target 1): Active only for Move (1), Buy (2), Sell (3), Item (6)
-            has_target1 = (target_types == 1) | (target_types == 2) | (target_types == 3) | (target_types == 6)
+            # Block 1 (Target 1): Active for Move (1), Buy (2), Sell (3), Level (5), Item (6)
+            has_target1 = (target_types == 1) | (target_types == 2) | (target_types == 3) | (target_types == 5) | (target_types == 6)
             if has_target1.any():
                 log_probs_t1 = torch.nn.functional.log_softmax(logits_blocks[1], dim=-1)
                 t1_loss_per_item = torch.sum(target_blocks[1] * (torch.log(target_blocks[1].clamp(min=1e-10)) - log_probs_t1), dim=-1)
