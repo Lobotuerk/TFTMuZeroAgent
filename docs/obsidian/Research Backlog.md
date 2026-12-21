@@ -84,13 +84,13 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-25: Live Arena Checkpoint Opponents Integration
+### TASK-26: Zero-Roll Shop Pool Sampling Fix (Eliminate Blank Shop Cards)
 - **Status**: `completed`
-- **Component**: `ui/engine.py`, `ui/index.html`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/pool.py`
 - **Resolution**:
-  - Initially, `LiveGameSession` used lightweight heuristic baselines for rapid UI testing.
-  - Connected `player_1` directly to `MuZeroAgent(training=False)` loaded with `./checkpoint/latest_model.pth`.
-  - Connected `player_2` to `MuZeroAgent(training=False)` loaded with the top historical tournament champion from `./checkpoint/league/*.pth`.
-  - Populated remaining seats with diverse baselines (`CultistAgent`, `DivineAgent`, `WarlordAgent`, `RandomAgent`).
-  - Added live agent labels to the leaderboard scoreboard (`Human (You)`, `MuZero (Latest)`, `Champ (...)`, `Divine Bot`, etc.).
-- **Verification Metric**: Verified weights loading from both `./checkpoint/latest_model.pth` and `./checkpoint/league/*.pth`; all 216 unit and integration tests passing.
+  - Investigated the root cause of randomly empty shop cards appearing upon rerolls.
+  - Discovered an off-by-one boundary bug in `pool.sample()`: when picking a champion from the cost pool, `ranPoolInt = random.randint(0, total - 1)` could roll `0`.
+  - The legacy while-loop was structured as `while counter < ranPoolInt: ...`. When `ranPoolInt == 0`, `0 < 0` evaluated to `False` immediately, leaving `counterIndex == 0`.
+  - Line 132 evaluated `if counterIndex > 0: ... else: " "`, causing rolls where `ranPoolInt == 0` to return `" "` (an empty card slot). Across 50,000 rolls, this caused ~153 empty cards (~1 in 65 rerolls).
+  - Replaced the flawed accumulation loop with Python's native C-optimized `random.choices(available_champs, weights=available_weights, k=1)[0]` with automatic cost tier fallbacks.
+- **Verification Metric**: Verified 0 empty shop cards across 50,000 consecutive rolls; all 216 unit and integration tests passing.
