@@ -233,22 +233,10 @@ class LiveGameSession:
 
     def step_human_action(self, action_3d: List[int], fast_forward_round: bool = False) -> Dict[str, Any]:
         """Apply human action for player_0, query AI bots, and advance simulation.
-        Automatically translates shop slot index (0..4) to the champion ID required by batch_shop.
         If action is Pass [0, 0, 0] or fast_forward_round=True, fast-forwards all remaining
         action slots so combat executes and the next round begins immediately.
         """
         processed_action = list(action_3d)
-
-        # Translate human Buy action from shop card slot (0..4) to simulator champion ID
-        if processed_action[0] == 2 and processed_action[1] < 5:
-            p0 = self.env.PLAYERS.get("player_0")
-            slot_idx = processed_action[1]
-            if p0 is not None and hasattr(p0, "shop_elems") and slot_idx < len(p0.shop_elems):
-                champ_id = int(p0.shop_elems[slot_idx])
-                if champ_id >= 0:
-                    processed_action = [2, champ_id, 0]
-                else:
-                    return self.get_snapshot()
 
         is_pass = (processed_action == [0, 0, 0])
         should_fast_forward = is_pass or fast_forward_round
