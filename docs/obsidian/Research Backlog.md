@@ -84,9 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-29: Elimination of Duplicate Tournament Cultist Agents
+### TASK-30: Parallel 4-Game Tournament Evaluation & Mean Placement Promotion
 - **Status**: `completed`
-- **Component**: `main.py`, `ui/engine.py`
+- **Component**: `main.py`
+- **Resolution**:
+  - Replaced single-game tournament evaluation with a parallel 4-game evaluation match suite running concurrently via `asyncio.gather(*eval_tasks)` across 4 `_GameWorker` instances.
+  - Computed the exact mean placement score $\bar{r} = \frac{1}{4}\sum_{i=1}^4 \text{rank}_i$ across all 4 matches, reducing RNG placement variance by $\sqrt{4} = 2\times$.
+  - Logged the mean placement directly to TensorBoard (`evaluation/placement`) and labeled the recorded replay trajectory accordingly.
+  - Set the League Champion promotion criterion to require consistent podium performance: only models achieving a mean placement $\le 3.5$ across all 4 games are promoted to `./checkpoint/league/`.
+- **Verification Metric**: Tested live evaluation execution; finished all 4 parallel games in ~28 seconds; recorded individual ranks `[4, 7, 3, 3]` with mean `#4.25`; all 216 unit and integration tests passing.
 - **Resolution**:
   - Found that in `main.py` line 653, tournament evaluation was sampling 4 random archetypes (`eval_archetypes = get_random_meta_archetype_agents(4)`) and then explicitly adding a hardcoded `(CultistAgent(), 1)`. When `eval_archetypes` also drew `CultistAgent`, two Cultist agents ended up in the same 8-player tournament.
   - Refactored tournament evaluation to sample 5 distinct meta-archetypes without replacement (`get_random_meta_archetype_agents(5)`), ensuring each archetype appears at most once.
