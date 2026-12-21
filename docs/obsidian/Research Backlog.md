@@ -84,7 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-29: SOTA Entity Transformer & Cross-Attention Opponent Encoder
+### TASK-29: Elimination of Duplicate Tournament Cultist Agents
+- **Status**: `completed`
+- **Component**: `main.py`, `ui/engine.py`
+- **Resolution**:
+  - Found that in `main.py` line 653, tournament evaluation was sampling 4 random archetypes (`eval_archetypes = get_random_meta_archetype_agents(4)`) and then explicitly adding a hardcoded `(CultistAgent(), 1)`. When `eval_archetypes` also drew `CultistAgent`, two Cultist agents ended up in the same 8-player tournament.
+  - Refactored tournament evaluation to sample 5 distinct meta-archetypes without replacement (`get_random_meta_archetype_agents(5)`), ensuring each archetype appears at most once.
+  - Applied the same unique sampling without replacement in `LiveGameSession` in `ui/engine.py`.
+- **Verification Metric**: Verified zero duplicate agent labels across all 8 seats in live arena and tournament matches; all 216 unit and integration tests passing.
+
+### TASK-30: SOTA Entity Transformer & Cross-Attention Opponent Encoder
 - **Status**: `completed`
 - **Component**: `Models/MuZero_torch_model.py`, `tests/test_transformer_encoder.py`
 - **Branch**: `feature/entity-transformer-encoder` (worktree at `/mnt/d/Coding/TFTMuZeroAgent-transformer`)
