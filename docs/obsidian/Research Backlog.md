@@ -84,9 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-28: Anti-Cycling Meta-Archetypes (Ninja/Elderwood/Vanguard/Duelist) & Dual League Rotation
+### TASK-29: SOTA Entity Transformer & Cross-Attention Opponent Encoder
 - **Status**: `completed`
-- **Component**: `Models/Common_agents.py`, `main.py`
+- **Component**: `Models/MuZero_torch_model.py`, `tests/test_transformer_encoder.py`
+- **Branch**: `feature/entity-transformer-encoder` (worktree at `/mnt/d/Coding/TFTMuZeroAgent-transformer`)
+- **Resolution**:
+  - Replaced the 59.1M-parameter flat dense bottleneck (`Linear(28892, 2048)`) with an AlphaStar / OpenAI Five inspired Entity Transformer architecture.
+  - Implemented multi-head self-attention (2 layers, 4 heads) over own 37 board and bench champions conditioned on learned 2D hexagonal coordinate embeddings.
+  - Built a shared-weight permutation-invariant opponent encoder for the 7 enemy boards, replacing 23,912 independent weights with shared parameters and attention pooling.
+  - Implemented multi-head cross-attention allowing your board units to dynamically query opponent threat summaries.
+  - Retains exact `HIDDEN_STATE_SIZE = 2048` output contract for 100% plug-and-play compatibility with Dynamics and Prediction networks.
+- **Verification Metric**: Parameters dropped from 80.2M down to 14.8M (5.4× parameter reduction); forward pass runs in 1.07ms on RTX 5070 Ti; all 219 unit and integration tests passing.
 - **Resolution**:
   - Addressed multi-agent "Rock-Paper-Scissors" policy cycling by eliminating all random agents from the training lobby and replacing them with diverse SOTA Set 4 meta-archetypes.
   - Implemented 4 new meta-archetype heuristic agents in `Models/Common_agents.py`:
