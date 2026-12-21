@@ -84,9 +84,14 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-32: Live Arena Spectator Tab Fix, Combat Outcomes & EXP-to-Level Tracking
+### TASK-33: Combat History Opponent Name Resolution
 - **Status**: `completed`
-- **Component**: `ui/index.html`, `ui/engine.py`, `training_orchestrator.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/`
+- **Component**: `ui/engine.py`, `ui/index.html`
+- **Resolution**:
+  - Replaced raw seat identifiers (`player_1`, `player_3`) in the Player Vitals combat history with human-readable agent names.
+  - Implemented `getAgentLabel(opp, snapshot)` in `ui/index.html` and resolved `opponent_label` in `ui/engine.py` using `snapshot.agent_labels` and scoreboard metadata.
+  - Vitals now display clear opponent names: e.g. `⚔️ Won vs DuelistExile Bot (+0 dmg)`, `💔 Defeat vs MuZero (Latest) (-8 HP)`, or `⚔️ Won vs Minions (PvE) (+0 dmg)`.
+- **Verification Metric**: Verified resolved combat opponent labels in live arena; all 219 unit and integration tests passing.
 - **Resolution**:
   - **Live Arena Spectator Tab Bug**: Fixed a bug in `ui/index.html` where clicking an opponent seat tab in live play mode triggered `loadStep(currentStep)`, fetching a disk replay and overwriting the live game state. Clicking seats in live play now simply re-renders `currentSnapshot` for that seat with zero network calls.
   - **Replay Agent Labels**: Integrated `agent_names` dictionary into `GameRecorder` metadata in `TFTSet4Gym/tft_set4_gym/game_recorder.py` and `_GameWorker.run_game()`. When scrubbing replays, each player tab now displays the exact agent name (`MuZero_Learner`, `League_Champion`, `CultistAgent`, etc.).
