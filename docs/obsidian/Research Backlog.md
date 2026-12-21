@@ -84,9 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-38: AlphaStar Case B Learnable Spatial Heatmap Decoder & Bipartite Matching
+### TASK-39: AlphaStar Case B Learnable Item Heatmap Decoder & 49-Action MCTS Collapse
 - **Status**: `completed`
-- **Component**: `Models/MuZero_torch_model.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/player.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`
+- **Component**: `Models/MuZero_torch_model.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/player.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`, `Models/tft_mcts.py`, `Models/MuZero_torch_trainer.py`, `ui/index.html`
+- **Resolution**:
+  - Implemented `ItemHeatmapHead` in `PredNetwork`: computes a 2D scaled dot-product affinity matrix between the 10 item bench slots and 37 champion slots:
+    $$\text{ItemHeatmap}(i, c) = \frac{Q_{\text{item}}(s)_i^\top K_{\text{champ}}(s)_c}{\sqrt{d}} \in \mathbb{R}^{10 \times 37}$$
+  - Added `predict_item_assignment()`: executes bipartite matching in under 0.05 ms to map bench items onto optimal carries/tanks without exceeding the 3-item limit.
+  - Designated `[6, 0, 0]` in `step_function.py` as the One-Shot Spatial Item Equipping Macro Action (`auto_equip_items`), while preserving atomic `[6, item_idx, champ_idx]` for manual UI clicks.
+  - Replaced all 370 item permutations in MCTS with `TFTMove(6, 0, 0)`, collapsing the total MCTS action space from 418 actions down to **exactly 49 focused actions** (and ~15 active legal moves per turn), an 8.5× action space reduction.
+  - Added an **Auto-Equip [T]** button and keybind `T` in `ui/index.html`.
+- **Verification Metric**: Verified item deployment and combination via `[6, 0, 0]`; verified MCTS action pool size strictly equals 49; all 219 unit and integration tests passing.
 - **Resolution**:
   - Implemented the full AlphaStar Case B neural architecture for spatial positioning:
     - `SpatialHeatmapHead`: Computes a 2D scaled dot-product spatial placement heatmap across the 28 board hexes for each of the 37 unit slots:
