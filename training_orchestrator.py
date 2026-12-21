@@ -90,15 +90,13 @@ def _env_worker_main(env_id: int, conn):
                 if terminated.get(pid, True):
                     processed[pid] = [0, 0, 0]
                     continue
-                if isinstance(action, (list, np.ndarray)) and len(action) >= 3:
-                    processed[pid] = action[:3]
-                elif hasattr(action, "tolist"):
-                    lst = action.tolist()
-                    if isinstance(lst, list) and len(lst) >= 3:
-                        processed[pid] = lst[:3]
+                try:
+                    arr = np.asarray(action).flatten()
+                    if arr.size >= 3:
+                        processed[pid] = [int(x) for x in arr[:3]]
                     else:
                         processed[pid] = [0, 0, 0]
-                else:
+                except Exception:
                     processed[pid] = [0, 0, 0]
 
             observations, rewards, terminated, _, infos = env.step(processed)
@@ -292,16 +290,14 @@ class _GameWorker:
                     if terminated.get(pid, True):
                         processed[pid] = [0, 0, 0]
                         continue
-                    if isinstance(action, (list, np.ndarray)) and len(action) >= 3:
-                        processed[pid] = action[:3]
-                    elif hasattr(action, "tolist"):
-                        lst = action.tolist()
-                        if isinstance(lst, list) and len(lst) >= 3:
-                            processed[pid] = lst[:3]
+                    try:
+                        arr = np.asarray(action).flatten()
+                        if arr.size >= 3:
+                            processed[pid] = [int(x) for x in arr[:3]]
                         else:
-                             raise ValueError(f"Invalid action format from agent {pid}: {action}")
-                    else:
-                        raise ValueError(f"Invalid action format from agent {pid}: {action}")
+                            processed[pid] = [0, 0, 0]
+                    except Exception:
+                        processed[pid] = [0, 0, 0]
                 actions = processed
 
                 t0_prof = time.time()

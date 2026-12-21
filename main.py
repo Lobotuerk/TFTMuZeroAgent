@@ -482,6 +482,7 @@ async def local_mode(args):
     from Models.MuZero_torch_trainer import Trainer
     from Models.Common_agents import RandomAgent, CultistAgent, DivineAgent, WarlordAgent
     from Models.agent_manager import create_custom_agent_setup
+    from training_orchestrator import _GameWorker
 
     print("=== Local High-Performance Training Mode (Direct GPU) ===")
     if torch.cuda.is_available():
