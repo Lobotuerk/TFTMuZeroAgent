@@ -130,12 +130,19 @@ class MuZeroNetwork(AbstractNetwork):
         super().__init__()
         self.full_support_size = config.ENCODER_NUM_STEPS
 
-        self.representation_network = RepNetwork(
-            config.OBSERVATION_SIZE,
-            [config.HIDDEN_STATE_SIZE] * 5,
-            config.HIDDEN_STATE_SIZE,
-            1
-        ).to(_get_device())
+        if getattr(config, 'USE_TRANSFORMER_ENCODER', False):
+            self.representation_network = EntityTransformerRepNetwork(
+                d_model=getattr(config, 'TRANSFORMER_D_MODEL', 128),
+                nhead=getattr(config, 'TRANSFORMER_NHEAD', 4),
+                hidden=config.HIDDEN_STATE_SIZE
+            ).to(_get_device())
+        else:
+            self.representation_network = RepNetwork(
+                config.OBSERVATION_SIZE,
+                [config.HIDDEN_STATE_SIZE] * 5,
+                config.HIDDEN_STATE_SIZE,
+                1
+            ).to(_get_device())
 
         # self.action_encodings = mlp(config.ACTION_CONCAT_SIZE, [config.LAYER_HIDDEN_SIZE] * 0,
         #                             config.HIDDEN_STATE_SIZE)
@@ -574,6 +581,166 @@ class RepNetwork(torch.nn.Module):
         return x
 
     def __call__(self, x):
+        return self.forward(x)
+
+
+class EntityTransformerRepNetwork(torch.nn.Module):
+    """SOTA Entity Transformer & Cross-Attention Opponent Encoder (AlphaStar / OpenAI Five).
+
+    Replaces the 59M-parameter flat dense bottleneck with:
+    1. Multi-head self-attention over own board and bench units (37 slots).
+    2. Shared-weight permutation-invariant encoding of 7 opponent boards (28 slots each).
+    3. Multi-head cross-attention where own units attend to opponent threat summaries.
+    4. Projection to canonical MuZero hidden state (d = 2048).
+    """
+    def __init__(self, d_model: int = 128, nhead: int = 4, hidden: int = 2048):
+        super().__init__()
+        self.d_model = d_model
+        self.nhead = nhead
+        self.hidden = hidden
+        self.relu = torch.nn.LeakyReLU(inplace=True)
+
+        # 1. Embedding tables
+        self.champion_embedding = torch.nn.Embedding(NUM_CHAMPIONS, CHAMPION_EMBED_DIM)
+        self.item_embedding = torch.nn.Embedding(NUM_ITEMS, ITEM_EMBED_DIM)
+        self.trait_embedding = torch.nn.Embedding(NUM_TRAITS, TRAIT_EMBED_DIM)
+        self.origin_embedding = torch.nn.Embedding(NUM_ORIGINS, ORIGIN_EMBED_DIM)
+
+        torch.nn.init.xavier_uniform_(self.champion_embedding.weight)
+        torch.nn.init.xavier_uniform_(self.item_embedding.weight)
+        torch.nn.init.xavier_uniform_(self.trait_embedding.weight)
+        torch.nn.init.xavier_uniform_(self.origin_embedding.weight)
+
+        # 2. Slot feature projection & spatial coordinate embeddings
+        self.slot_proj = torch.nn.Linear(PER_SLOT_DIM, d_model)
+        self.own_pos_emb = torch.nn.Parameter(torch.randn(37, d_model) * 0.02)
+        self.opp_pos_emb = torch.nn.Parameter(torch.randn(28, d_model) * 0.02)
+
+        # 3. Self-Attention over own 37 units (28 board + 9 bench)
+        encoder_layer = torch.nn.TransformerEncoderLayer(
+            d_model=d_model, nhead=nhead, dim_feedforward=d_model * 2,
+            batch_first=True, norm_first=True
+        )
+        self.own_transformer = torch.nn.TransformerEncoder(encoder_layer, num_layers=2, enable_nested_tensor=False)
+
+        # 4. Opponent info & cross-attention
+        self.opp_info_proj = torch.nn.Linear(OPPONENT_INFO_DIM // NUM_OPPONENTS, d_model)
+        self.cross_attention = torch.nn.MultiheadAttention(embed_dim=d_model, num_heads=nhead, batch_first=True)
+        self.cross_norm = torch.nn.LayerNorm(d_model)
+
+        # 5. Global context projections
+        self.bench_item_proj = torch.nn.Linear(ITEM_EMBED_DIM, d_model)
+        self.shop_proj = torch.nn.Linear(CHAMPION_EMBED_DIM, d_model)
+        self.player_state_proj = torch.nn.Linear(PLAYER_STATE_DIM, d_model)
+        self.synergies_proj = torch.nn.Linear(TEAM_TRAITS_DIM + TEAM_ORIGINS_DIM, d_model)
+
+        # 6. Fused output projection to MuZero hidden state (2048)
+        self.fused_proj = torch.nn.Linear(7 * d_model, hidden)
+        self.res_layers = torch.nn.ModuleList([torch.nn.Linear(hidden, hidden) for _ in range(3)])
+        self.res_lns = torch.nn.ModuleList([torch.nn.LayerNorm(hidden) for _ in range(3)])
+
+    def _extract_champion_id(self, slot_vector: torch.Tensor) -> torch.Tensor:
+        return torch.clamp(torch.round(slot_vector[:, 0]).long(), 0, NUM_CHAMPIONS - 1)
+
+    def _extract_item_id(self, slot_vector: torch.Tensor, slot_idx: int) -> torch.Tensor:
+        item_val = slot_vector[:, 32 + (slot_idx * 24)]
+        return torch.clamp(torch.round(item_val).long(), 0, NUM_ITEMS - 1)
+
+    def _extract_trait_id(self, slot_vector: torch.Tensor, trait_idx: int) -> torch.Tensor:
+        val = slot_vector[:, 104] if trait_idx == 0 else torch.zeros_like(slot_vector[:, 104])
+        return torch.clamp(torch.round(val).long(), 0, NUM_TRAITS - 1)
+
+    def _extract_origin_id(self, slot_vector: torch.Tensor, origin_idx: int) -> torch.Tensor:
+        val = slot_vector[:, 112] if origin_idx == 0 else torch.zeros_like(slot_vector[:, 112])
+        return torch.clamp(torch.round(val).long(), 0, NUM_ORIGINS - 1)
+
+    def _encode_slot(self, slot_vector: torch.Tensor) -> torch.Tensor:
+        active_mask = (slot_vector.abs().sum(dim=1, keepdim=True) >= 1e-6).float()
+        champ_id = self._extract_champion_id(slot_vector)
+        champ_embed = self.champion_embedding(champ_id) * active_mask
+
+        item_embeds = [self.item_embedding(self._extract_item_id(slot_vector, i)) for i in range(3)]
+        three_items = torch.cat(item_embeds, dim=1) * active_mask
+
+        traits_embed = (self.trait_embedding(self._extract_trait_id(slot_vector, 0)) +
+                        self.trait_embedding(self._extract_trait_id(slot_vector, 1))) * active_mask
+
+        origins_embed = (self.origin_embedding(self._extract_origin_id(slot_vector, 0)) +
+                         self.origin_embedding(self._extract_origin_id(slot_vector, 1))) * active_mask
+
+        star_level = slot_vector[:, 120:121] * active_mask
+        chosen_flag = slot_vector[:, 121:122] * active_mask
+        return torch.cat([champ_embed, three_items, traits_embed, origins_embed, star_level, chosen_flag], dim=1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = torch.flatten(x, start_dim=1)
+        batch = x.size(0)
+        offset = 0
+
+        # 1. Own Board (28) & Bench (9) -> 37 slots
+        board_raw = x[:, offset:offset + BOARD_DIM].reshape(-1, PER_SLOT_DIM)
+        offset += BOARD_DIM
+        bench_champ_raw = x[:, offset:offset + BENCH_CHAMP_DIM].reshape(-1, PER_SLOT_DIM)
+        offset += BENCH_CHAMP_DIM
+
+        own_raw = torch.cat([board_raw, bench_champ_raw], dim=0)
+        own_encoded = self._encode_slot(own_raw).view(batch, 37, PER_SLOT_DIM)
+        own_tokens = self.slot_proj(own_encoded) + self.own_pos_emb
+        own_tokens = self.own_transformer(own_tokens)  # [batch, 37, d_model]
+
+        # 2. Bench items (10 slots)
+        bench_items_raw = x[:, offset:offset + BENCH_ITEM_DIM].view(batch, BENCH_ITEM_SLOTS, ITEM_EMBED_DIM)
+        offset += BENCH_ITEM_DIM
+        items_pooled = self.bench_item_proj(bench_items_raw).mean(dim=1)  # [batch, d_model]
+
+        # 3. Shop champions (5 slots)
+        shop_raw = x[:, offset:offset + SHOP_CHAMP_DIM].view(batch, SHOP_CHAMP_SLOTS, CHAMPION_EMBED_DIM)
+        offset += SHOP_CHAMP_DIM
+        shop_pooled = self.shop_proj(shop_raw).mean(dim=1)  # [batch, d_model]
+
+        # 4. Shop chosen (1)
+        shop_chosen = x[:, offset:offset + SHOP_CHOSEN_DIM]
+        offset += SHOP_CHOSEN_DIM
+
+        # 5. Team traits (20) & Origins (10)
+        synergies_raw = x[:, offset:offset + TEAM_TRAITS_DIM + TEAM_ORIGINS_DIM]
+        offset += TEAM_TRAITS_DIM + TEAM_ORIGINS_DIM
+        syn_token = self.synergies_proj(synergies_raw)  # [batch, d_model]
+
+        # 6. Player state (7)
+        player_state = x[:, offset:offset + PLAYER_STATE_DIM]
+        offset += PLAYER_STATE_DIM
+        player_token = self.player_state_proj(player_state)  # [batch, d_model]
+
+        # 7. Opponent Boards (7 opponents x 28 slots = 196 slots) - SHARED WEIGHTS
+        opp_boards_raw = x[:, offset:offset + OPPONENT_BOARDS_DIM].reshape(-1, PER_SLOT_DIM)
+        offset += OPPONENT_BOARDS_DIM
+        opp_encoded = self._encode_slot(opp_boards_raw).view(batch * NUM_OPPONENTS, BOARD_SLOTS, PER_SLOT_DIM)
+        opp_tokens = self.slot_proj(opp_encoded) + self.opp_pos_emb  # [batch * 7, 28, d_model]
+        opp_board_summary = opp_tokens.mean(dim=1).view(batch, NUM_OPPONENTS, self.d_model)  # [batch, 7, d_model]
+
+        # 8. Opponent Info (7 x 4)
+        opp_info_raw = x[:, offset:offset + OPPONENT_INFO_DIM].view(batch, NUM_OPPONENTS, -1)
+        offset += OPPONENT_INFO_DIM
+        opp_summary_tokens = opp_board_summary + self.opp_info_proj(opp_info_raw)  # [batch, 7, d_model]
+
+        # 9. Cross-Attention: Own units query opponent summaries
+        cross_out, _ = self.cross_attention(query=own_tokens, key=opp_summary_tokens, value=opp_summary_tokens)
+        own_tokens = self.cross_norm(own_tokens + cross_out)  # [batch, 37, d_model]
+
+        # 10. Pooling & Projection to MuZero Hidden State (2048)
+        own_mean = own_tokens.mean(dim=1)
+        own_max = own_tokens.max(dim=1).values
+        opp_mean = opp_summary_tokens.mean(dim=1)
+
+        fused = torch.cat([own_mean, own_max, opp_mean, items_pooled, shop_pooled, syn_token, player_token], dim=-1)
+        h = self.relu(self.fused_proj(fused))
+        for l, ln in zip(self.res_layers, self.res_lns):
+            h = self.relu(ln(l(h))) + h
+
+        return h
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
         return self.forward(x)
 
 
