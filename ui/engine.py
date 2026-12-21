@@ -109,12 +109,23 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
     for trait, count in comp.items():
         if count > 0:
             tier = tiers.get(trait, 0)
+            thresholds = origin_class_stats.tiers.get(trait, [1])
             is_chosen_trait = (chosen_trait_name == trait)
+            # Next required threshold to activate or upgrade tier
+            next_req = thresholds[0]
+            for t_val in thresholds:
+                if count < t_val:
+                    next_req = t_val
+                    break
+                next_req = t_val
             synergies.append({
                 "trait": trait,
                 "count": count,
                 "tier": tier,
+                "is_active": tier > 0,
                 "is_chosen": is_chosen_trait,
+                "thresholds": thresholds,
+                "next_req": next_req,
             })
     synergies.sort(key=lambda s: (s["tier"], s["count"]), reverse=True)
 

@@ -48,6 +48,8 @@
     .section-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px; margin-bottom: 8px; }
     .synergies-list { display: flex; flex-direction: column; gap: 6px; }
     .synergy-badge { display: flex; align-items: center; justify-content: space-between; background: var(--bg-card); padding: 6px 10px; border-radius: 6px; font-size: 0.8rem; border-left: 4px solid var(--tier-0); }
+    .synergy-badge.inactive-tier { opacity: 0.55; border-left-color: #475569; }
+    .synergy-badge.active-tier { opacity: 1.0; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
     .synergy-badge.tier-1 { border-left-color: var(--tier-1); }
     .synergy-badge.tier-2 { border-left-color: var(--tier-2); }
     .synergy-badge.tier-3 { border-left-color: var(--tier-3); }
@@ -417,18 +419,22 @@
       const el = document.getElementById("synergies-list");
       el.innerHTML = "";
       if (!synergies || synergies.length === 0) {
-        el.innerHTML = "<div style='font-size: 0.8rem; color: var(--text-muted);'>No active synergies</div>";
+        el.innerHTML = "<div style='font-size: 0.8rem; color: var(--text-muted);'>No units on board</div>";
         return;
       }
       synergies.forEach(s => {
         const div = document.createElement("div");
-        div.className = `synergy-badge tier-${s.tier}`;
+        div.className = `synergy-badge tier-${s.tier}` + (s.is_active ? " active-tier" : " inactive-tier");
+        const statusText = s.is_active ? `Tier ${s.tier}` : `Needs ${s.next_req}`;
         div.innerHTML = `
-          <div style="display:flex; align-items:center; gap:4px;">
-            <span style="text-transform: capitalize;">${s.trait.replace('_', ' ')}</span>
+          <div style="display:flex; align-items:center; gap:5px;">
+            <span style="text-transform: capitalize; font-weight:${s.is_active ? '700' : '400'};">${s.trait.replace('_', ' ')}</span>
             ${s.is_chosen ? `<span class="synergy-chosen" title="Chosen unit grants +2 toward this trait!">&#10024; Chosen (+2)</span>` : ''}
           </div>
-          <strong>${s.count}</strong>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span style="font-size:0.72rem; color:var(--text-muted);">${statusText}</span>
+            <strong style="color:${s.is_active ? 'var(--text-main)' : 'var(--text-muted)'};">${s.count}</strong>
+          </div>
         `;
         el.appendChild(div);
       });
