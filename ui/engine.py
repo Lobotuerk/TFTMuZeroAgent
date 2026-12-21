@@ -288,24 +288,21 @@ class LiveGameSession:
             except Exception as e:
                 print(f"Could not load League Champion for player_2: {e}")
 
-        # Remaining seats: Heuristics & Baselines
-        if "player_1" not in self.bots:
-            self.bots["player_1"] = CultistAgent()
-            self.agent_labels["player_1"] = "Cultist Bot"
-        if "player_2" not in self.bots:
-            self.bots["player_2"] = CultistAgent()
-            self.agent_labels["player_2"] = "Cultist Bot"
+        # Remaining seats: Heuristics & Baselines (5 distinct meta-archetypes without replacement)
+        from Models.Common_agents import get_random_meta_archetype_agents
+        meta_bots = get_random_meta_archetype_agents(5)
 
-        self.bots["player_3"] = DivineAgent()
-        self.agent_labels["player_3"] = "Divine Bot"
-        self.bots["player_4"] = WarlordAgent()
-        self.agent_labels["player_4"] = "Warlord Bot"
-        self.bots["player_5"] = CultistAgent()
-        self.agent_labels["player_5"] = "Cultist Bot"
-        self.bots["player_6"] = RandomAgent("Random_1")
-        self.agent_labels["player_6"] = "Random Bot"
-        self.bots["player_7"] = RandomAgent("Random_2")
-        self.agent_labels["player_7"] = "Random Bot"
+        if "player_1" not in self.bots:
+            self.bots["player_1"] = meta_bots[0]
+            self.agent_labels["player_1"] = meta_bots[0].agent_type.replace("Agent", " Bot")
+        if "player_2" not in self.bots:
+            self.bots["player_2"] = meta_bots[1]
+            self.agent_labels["player_2"] = meta_bots[1].agent_type.replace("Agent", " Bot")
+
+        for idx in range(5):
+            pid = f"player_{3 + idx}"
+            self.bots[pid] = meta_bots[idx]
+            self.agent_labels[pid] = meta_bots[idx].agent_type.replace("Agent", " Bot")
 
     def get_snapshot(self) -> Dict[str, Any]:
         return serialize_game_snapshot(

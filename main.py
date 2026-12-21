@@ -642,7 +642,7 @@ async def local_mode(args):
                 last_eval_time = now
                 print(f"\n[Local] Running milestone evaluation tournament at step {orch.training_step}...", flush=True)
                 orch.current_model.set_training(False)
-                eval_archetypes = get_random_meta_archetype_agents(4)
+                eval_archetypes = get_random_meta_archetype_agents(5)
                 eval_configs = [
                     (orch.current_model, 1),
                     (league_agent_1, 1),
@@ -651,7 +651,7 @@ async def local_mode(args):
                     (eval_archetypes[1], 1),
                     (eval_archetypes[2], 1),
                     (eval_archetypes[3], 1),
-                    (CultistAgent(), 1),
+                    (eval_archetypes[4], 1),
                 ]
                 eval_mgr, _ = create_custom_agent_setup(eval_configs)
                 os.makedirs("./replays", exist_ok=True)
