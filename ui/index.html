@@ -408,6 +408,19 @@
       document.getElementById("action-log").textContent = `Last Action: ${aType} [${lastAction.join(", ")}]`;
     }
 
+    function getAgentLabel(opp, snapshot) {
+      if (!opp) return "—";
+      if (opp === "Minions (PvE)" || opp.includes("Minions")) return "Minions (PvE)";
+      if (snapshot && snapshot.agent_labels && snapshot.agent_labels[opp]) {
+        return snapshot.agent_labels[opp];
+      }
+      if (snapshot && snapshot.scoreboard) {
+        const found = snapshot.scoreboard.find(p => p.player_id === opp);
+        if (found && found.label) return found.label;
+      }
+      return opp;
+    }
+
     function renderPlayerVitals(player) {
       document.getElementById("v-hp").textContent = player.health;
       document.getElementById("v-hp-bar").style.width = Math.max(0, Math.min(100, player.health)) + "%";
@@ -423,12 +436,13 @@
       const combat = player.last_combat;
       let combatHtml = "—";
       if (combat && combat.opponent) {
+        const oppName = getAgentLabel(combat.opponent_id || combat.opponent, currentSnapshot);
         if (combat.won === true) {
-          combatHtml = `<span style="color:#2ecc71; font-weight:600;">⚔️ Won vs ${combat.opponent} (+0 dmg)</span>`;
+          combatHtml = `<span style="color:#2ecc71; font-weight:600;">⚔️ Won vs ${oppName} (+0 dmg)</span>`;
         } else if (combat.won === false) {
-          combatHtml = `<span style="color:#e74c3c; font-weight:600;">💔 Defeat vs ${combat.opponent} (-${combat.damage} HP)</span>`;
+          combatHtml = `<span style="color:#e74c3c; font-weight:600;">💔 Defeat vs ${oppName} (-${combat.damage} HP)</span>`;
         } else {
-          combatHtml = `<span style="color:#f1c40f; font-weight:600;">🤝 Draw vs ${combat.opponent} (-${combat.damage} HP)</span>`;
+          combatHtml = `<span style="color:#f1c40f; font-weight:600;">🤝 Draw vs ${oppName} (-${combat.damage} HP)</span>`;
         }
       }
       document.getElementById("v-combat").innerHTML = combatHtml;

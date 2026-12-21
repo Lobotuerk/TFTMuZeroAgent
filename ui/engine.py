@@ -50,7 +50,8 @@ def serialize_champion(champ: Any) -> Optional[Dict[str, Any]]:
     }
 
 
-def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: bool) -> Dict[str, Any]:
+def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: bool,
+                     agent_labels: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Serialize a Player's complete decision board state."""
     # 28 board slots: 4 rows (y) x 7 cols (x), row-major
     board_slots = []
@@ -137,10 +138,14 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
     target_cost = int(lvl_costs[cur_level]) if cur_level < len(lvl_costs) and cur_level < max_lvl else 0
     exp_to_level = max(0, target_cost - cur_exp) if cur_level < max_lvl else 0
 
-    # Last combat outcome
+    # Last combat outcome with resolved opponent agent label
+    opp_raw = getattr(player, "last_opponent_name", None)
+    opp_label = (agent_labels or {}).get(opp_raw, opp_raw)
+
     last_combat = {
         "won": getattr(player, "last_combat_won", None),
-        "opponent": getattr(player, "last_opponent_name", None),
+        "opponent": opp_label,
+        "opponent_id": opp_raw,
         "damage": int(getattr(player, "last_combat_damage", 0)),
     }
 
@@ -187,7 +192,7 @@ def serialize_game_snapshot(env: Any, step_idx: int, total_steps: int,
             continue
         shop = shops.get(pid, [])
         alive = pid in env.agents and getattr(player, "health", 0) > 0
-        p_serialized = serialize_player(pid, player, shop, is_alive=alive)
+        p_serialized = serialize_player(pid, player, shop, is_alive=alive, agent_labels=agent_labels)
         players_dict[pid] = p_serialized
 
         label = (agent_labels or {}).get(pid, pid)
