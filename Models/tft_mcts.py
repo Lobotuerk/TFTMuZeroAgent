@@ -167,11 +167,9 @@ def get_precreated_moves(player_id: str) -> List[TFTMove]:
         for i in range(37):
             actions.append(TFTMove(3, i, 0, index=3, player_id=player_id))
             
-        # Move: Sample a subset to avoid explosion
-        for i in range(28):
-            for j in [0, 5, 10, 15, 20, 25, 30, 35]: # Sampled targets
-                if i != j:
-                    actions.append(TFTMove(1, i, j, index=1, player_id=player_id))
+        # Move (1): AlphaStar One-Shot Spatial Auto-Formation Macro Action
+        # Replaces 224 noisy micro-swaps with a single macro deployment decision [1, 0, 0]
+        actions.append(TFTMove(1, 0, 0, index=1, player_id=player_id))
 
         # Item Assign (6): 10 item bench slots -> 37 champion slots (board 0-27, bench 28-36)
         for i in range(10):
@@ -367,7 +365,7 @@ class TFTState(MCTS_StateBase):
                 item_valid = is_item & t1_mask[t1s] & occ_target
 
             valid = type_valid & (
-                (is_move & occ_mask & t2_mask[t2s]) |
+                is_move |
                 (is_sell & occ_mask) |
                 (is_buy & t1_mask[t1s]) |
                 item_valid |
@@ -375,7 +373,7 @@ class TFTState(MCTS_StateBase):
             )
         else:
             valid = type_valid & (
-                (is_move & t1_mask[t1s] & t2_mask[t2s]) |
+                is_move |
                 ((is_buy | is_sell) & t1_mask[t1s]) |
                 (is_item & t1_mask[t1s] & t2_mask[t2s]) |
                 other
@@ -538,8 +536,8 @@ class TFTState(MCTS_StateBase):
 
             p_type = type_probs[a_type] if 0 <= a_type < dims[0] else 0.0
 
-            if a_type in (0, 4):
-                # Pass, Reroll: no target parameters required!
+            if a_type in (0, 1, 4):
+                # Pass, Move (Spatial Auto-Formation), Reroll: single macro actions, no target parameters required!
                 scores[i] = p_type
             elif a_type == 5:
                 # Level Up: P(Level) * P(Mode | Level)
