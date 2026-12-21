@@ -112,13 +112,25 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
             tier = tiers.get(trait, 0)
             thresholds = origin_class_stats.tiers.get(trait, [1])
             is_chosen_trait = (chosen_trait_name == trait)
-            # Next required threshold to activate or upgrade tier
-            next_req = thresholds[0]
+
+            # Calculate active and next threshold intervals
+            active_thresh = 0
+            next_thresh = thresholds[0]
+            is_max = False
             for t_val in thresholds:
-                if count < t_val:
-                    next_req = t_val
+                if count >= t_val:
+                    active_thresh = t_val
+                elif count < t_val:
+                    next_thresh = t_val
                     break
-                next_req = t_val
+            else:
+                if count >= thresholds[-1]:
+                    is_max = True
+                    next_thresh = thresholds[-1]
+
+            interval_str = f"{count} / {next_thresh}" if not is_max else f"{count} / {next_thresh} (MAX)"
+            milestones_str = " > ".join(str(x) for x in thresholds)
+
             synergies.append({
                 "trait": trait,
                 "count": count,
@@ -126,7 +138,10 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
                 "is_active": tier > 0,
                 "is_chosen": is_chosen_trait,
                 "thresholds": thresholds,
-                "next_req": next_req,
+                "active_thresh": active_thresh,
+                "next_thresh": next_thresh,
+                "interval_str": interval_str,
+                "milestones_str": milestones_str,
             })
     synergies.sort(key=lambda s: (s["tier"], s["count"]), reverse=True)
 
