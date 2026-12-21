@@ -84,11 +84,11 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-22: Shop Card Index Contract Alignment & Chosen Card Collision Fix
+### TASK-23: Unit Traits Display, Chosen Indicators & Synergy +2 Bonus Validation
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`, `ui/engine.py`
+- **Component**: `ui/engine.py`, `ui/index.html`, `tests/test_ui_engine.py`
 - **Resolution**:
-  - Uncovered a legacy architectural bug in `step_function.batch_shop()`: the simulator was searching for cards by champion ID ($0 \dots 58$) using `np.where(player.shop_elems == shop_action)[0][0]`.
-  - When both a normal champion and its Chosen counterpart (or two identical champions) rolled into the shop simultaneously, both had identical champion IDs (e.g. `13` for Garen and `garen_vanguard_c`), causing `np.where()[0][0]` to always collide and fail to purchase the Chosen card or duplicate card.
-  - Refactored `batch_shop()` to natively accept direct slot indices ($0 \dots 4$, matching `action_mask[7:12]` and MCTS actions) with legacy fallback for IDs $\ge 5$.
-- **Verification Metric**: Verified independent purchasing of normal and chosen versions of the same champion when appearing in the same shop; all 215 unit and integration tests passing.
+  - **Unit Traits**: Serialized each unit's origins/classes (`champ.origin`) in `ui/engine.py`. Rendered mini trait badges (`[Warlord] [Vanguard]`) under each champion card on both board and bench.
+  - **Chosen Identification**: Identified the exact chosen trait string (`champ.chosen`) and rendered glowing magenta/gold banners (`★ Chosen: Vanguard (+2)`) on cards. Displayed special Chosen banners and $3\times$ gold cost tags in the shop.
+  - **Synergy +2 Validation**: Validated that placing a Chosen unit on the board awards +2 counts toward that trait ($1 \text{ base unit} + 1 \text{ chosen bonus} = 2$), triggering the synergy tier. Highlighted the active synergy in the left panel with `✨ Chosen (+2)`.
+- **Verification Metric**: Unit test `test_traits_and_chosen_synergy_validation` passing; all 216 unit and integration tests passing.
