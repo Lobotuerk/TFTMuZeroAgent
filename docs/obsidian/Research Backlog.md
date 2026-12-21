@@ -84,9 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-34: Synergy Threshold Interval Display & Milestone Tooltips
+### TASK-35: Expanded Action Budget (ACTIONS_PER_TURN = 30) & Macro Level-Up
 - **Status**: `completed`
-- **Component**: `ui/engine.py`, `ui/index.html`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/config.py`, `config.py`, `ui/index.html`
+- **Resolution**:
+  - Found that `TFTSet4Gym` hardcoded `ACTIONS_PER_TURN = 10` in its internal config, causing turns to abruptly terminate after 10 clicks and making heavy roll-downs or leveling up from level 6 to 7 impossible in a single turn.
+  - Increased `ACTIONS_PER_TURN` to 30 in both `TFTSet4Gym/tft_set4_gym/config.py` and `config.py`.
+  - Added a "Level Up [Shift+F]" macro-action button in `ui/index.html` that automatically purchases the exact amount of EXP required to reach the next level in one fluid interaction.
+  - Combined with the instant Pass / End Turn fast-forward ([Spacebar]), quiet economic turns cost 1 click (0 seconds), while heavy roll-down/level-up turns provide a full 30-action budget.
+- **Verification Metric**: Verified multi-level and 10+ reroll turns in live arena; all 219 unit and integration tests passing.
 - **Resolution**:
   - Enhanced synergy serialization in `ui/engine.py` to calculate the current active milestone and next threshold interval (e.g. `1 / 2`, `2 / 4`, `3 / 4`, `4 / 6`).
   - Added tier tags (`[T1]`, `[T2]`, `[T3]`, `[T4]`) with official bronze, silver, gold, and chromatic styling in `ui/index.html`.
