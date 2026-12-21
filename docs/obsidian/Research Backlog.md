@@ -84,9 +84,14 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-30: Parallel 4-Game Tournament Evaluation & Mean Placement Promotion
+### TASK-31: Entity Transformer Merge & Simulator Log Redirection to logs/
 - **Status**: `completed`
-- **Component**: `main.py`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/game_round.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/pool.py`, `config.py`
+- **Resolution**:
+  - Merged `feature/entity-transformer-encoder` (containing `EntityTransformerRepNetwork`, design documents, and tests) into `main` and cleanly removed the temporary worktree directory.
+  - Redirected all simulator text output files (`log_<rank>.txt` and `log.txt`) into `./logs/` via `_resolve_log_path()` in `game_round.py` and `pool.py`.
+  - Moved all legacy `log_*.txt` files from the root repository into `./logs/`, leaving the project root completely clean.
+- **Verification Metric**: Verified zero log files written to repository root; all 219 unit and integration tests passing.
 - **Resolution**:
   - Replaced single-game tournament evaluation with a parallel 4-game evaluation match suite running concurrently via `asyncio.gather(*eval_tasks)` across 4 `_GameWorker` instances.
   - Computed the exact mean placement score $\bar{r} = \frac{1}{4}\sum_{i=1}^4 \text{rank}_i$ across all 4 matches, reducing RNG placement variance by $\sqrt{4} = 2\times$.
