@@ -168,8 +168,8 @@ class Trainer(object):
             # Determine target action type per batch element to gate target heads
             target_types = torch.argmax(target_blocks[0], dim=-1)
 
-            # Block 1 (Target 1): Active for Buy (2), Sell (3), Level (5), Item (6)
-            has_target1 = (target_types == 2) | (target_types == 3) | (target_types == 5) | (target_types == 6)
+            # Block 1 (Target 1): Active for Buy (2), Sell (3), Level (5)
+            has_target1 = (target_types == 2) | (target_types == 3) | (target_types == 5)
             if has_target1.any():
                 log_probs_t1 = torch.nn.functional.log_softmax(logits_blocks[1], dim=-1)
                 t1_loss_per_item = torch.sum(target_blocks[1] * (torch.log(target_blocks[1].clamp(min=1e-10)) - log_probs_t1), dim=-1)
@@ -177,14 +177,8 @@ class Trainer(object):
             else:
                 t1_loss = torch.tensor(0.0, device=device)
 
-            # Block 2 (Target 2): Active only for Item (6)
-            has_target2 = (target_types == 6)
-            if has_target2.any():
-                log_probs_t2 = torch.nn.functional.log_softmax(logits_blocks[2], dim=-1)
-                t2_loss_per_item = torch.sum(target_blocks[2] * (torch.log(target_blocks[2].clamp(min=1e-10)) - log_probs_t2), dim=-1)
-                t2_loss = (t2_loss_per_item * has_target2.float()).sum() / has_target2.float().sum().clamp(min=1.0)
-            else:
-                t2_loss = torch.tensor(0.0, device=device)
+            # Block 2 (Target 2): Not needed by macro actions (zero loss)
+            t2_loss = torch.tensor(0.0, device=device)
 
             policy_loss += (type_loss + t1_loss + t2_loss)
 

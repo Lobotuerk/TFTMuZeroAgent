@@ -219,6 +219,7 @@
           <button class="shop-btn" onclick="sendHumanAction([5, 0, 0])">Buy XP (4g) [F]</button>
           <button class="shop-btn" onclick="buyMaxXP()" title="Buy as much XP as needed to level up" style="background:#1e293b; border-color:#38bdf8;">Level Up [Shift+F]</button>
           <button class="shop-btn" onclick="sendHumanAction([1, 0, 0])" title="AlphaStar One-Shot Spatial Auto-Formation" style="background:#1e293b; border-color:#818cf8;">Auto-Form [R]</button>
+          <button class="shop-btn" onclick="sendHumanAction([6, 0, 0])" title="AlphaStar One-Shot Spatial Item Equipping" style="background:#1e293b; border-color:#d946ef;">Auto-Equip [T]</button>
           <button id="sell-btn" class="shop-btn" onclick="sellSelectedUnit()" style="background:#8b1e2c; border-color:#e74c3c; display:none;">Sell Unit [E]</button>
           <button class="shop-btn" onclick="sendHumanAction([0, 0, 0])" style="background:#212c40; border-color:#4c82fb;">Pass / End Turn [Space]</button>
         </div>
@@ -282,6 +283,7 @@
         if (appMode !== "live") return;
         if (e.key === "d" || e.key === "D") sendHumanAction([4, 0, 0]);
         else if (e.key === "r" || e.key === "R") sendHumanAction([1, 0, 0]);
+        else if (e.key === "t" || e.key === "T") sendHumanAction([6, 0, 0]);
         else if (e.key === "F" && e.shiftKey) { e.preventDefault(); buyMaxXP(); }
         else if (e.key === "f" || e.key === "F") sendHumanAction([5, 0, 0]);
         else if (e.key === "e" || e.key === "E") sellSelectedUnit();

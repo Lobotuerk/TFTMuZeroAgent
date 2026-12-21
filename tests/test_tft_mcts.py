@@ -100,25 +100,18 @@ class TestTFTState:
         assert len(tft_state.observation) == len(observations)
 
     def test_exact_item_move_filtering(self):
-        """Verify that exactly num_items * num_units valid item moves are generated."""
-        # 1 unit on board slot 0, 1 item on bench slot 0
-        obs = np.zeros(config.OBSERVATION_SIZE, dtype=np.float32)
-        obs[0] = 1.0       # board unit at slot 0
-        obs[4514] = 1.0    # item at bench slot 0
+        """Verify that exactly 1 macro item action [6, 0, 0] is generated when items are present, and 0 when empty."""
         mask = np.ones(sum(config.ACTION_DIM), dtype=bool)
+        mask[6] = False  # No items
+        state_no_item = TFTState(np.zeros(config.OBSERVATION_SIZE), mask=mask)
+        no_item_moves = [m for m in state_no_item.actions_to_try() if m.action_type == 6]
+        assert len(no_item_moves) == 0, "No item moves when mask[6] is False"
 
-        state = TFTState(obs, mask=mask)
-        moves = state.actions_to_try()
-        item_moves = [m for m in moves if m.action_type == 6]
-        assert len(item_moves) == 1, f"Expected exactly 1 item move, got {len(item_moves)}"
-        assert item_moves[0].to_env_action() == [6, 0, 0]
-
-        # 2 units on board (slots 0, 1) and 2 items on bench (slots 0, 1) -> 4 valid item moves
-        obs[122] = 1.0
-        obs[4514 + 24] = 1.0
-        state2 = TFTState(obs, mask=mask)
-        item_moves2 = [m for m in state2.actions_to_try() if m.action_type == 6]
-        assert len(item_moves2) == 4, f"Expected 4 item moves (2 items x 2 units), got {len(item_moves2)}"
+        mask[6] = True   # Items present on bench
+        state_with_item = TFTState(np.zeros(config.OBSERVATION_SIZE), mask=mask)
+        with_item_moves = [m for m in state_with_item.actions_to_try() if m.action_type == 6]
+        assert len(with_item_moves) == 1, f"Expected 1 macro item move [6, 0, 0], got {len(with_item_moves)}"
+        assert with_item_moves[0].to_env_action() == [6, 0, 0]
 
     def test_state_actions_to_try(self):
         """Test that the state can generate valid moves."""

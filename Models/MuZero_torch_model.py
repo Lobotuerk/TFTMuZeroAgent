@@ -176,6 +176,10 @@ class MuZeroNetwork(AbstractNetwork):
         """Query AlphaStar Case B learned spatial heatmap head for collision-free board assignment."""
         return self.prediction_network.predict_spatial_assignment(hidden_state, active_slots, max_units)
 
+    def predict_item_assignment(self, hidden_state: torch.Tensor, active_item_slots: List[int], active_champ_slots: List[int]) -> List[Tuple[int, int]]:
+        """Query AlphaStar Case B learned item heatmap head for optimal item-to-champion assignment."""
+        return self.prediction_network.predict_item_assignment(hidden_state, active_item_slots, active_champ_slots)
+
     def prediction(self, encoded_state):
         policy_logits, value = self.prediction_network(encoded_state)
         return policy_logits, value
@@ -311,6 +315,33 @@ class SpatialHeatmapHead(torch.nn.Module):
         return torch.bmm(Q, K.transpose(1, 2)) * self.scale
 
 
+class ItemHeatmapHead(torch.nn.Module):
+    """AlphaStar Case B Learnable Item-to-Champion Heatmap Decoder.
+
+    Computes a 2D scaled dot-product affinity matrix between the 10 item bench slots
+    and the 37 champion slots (28 board + 9 bench):
+        ItemHeatmap(i, c) = (Q_item(s)_i^T * K_champ(s)_c) / sqrt(d)  in R^{10 x 37}
+    """
+    def __init__(self, hidden: int = 2048, d_model: int = 64):
+        super().__init__()
+        self.d_model = d_model
+        self.item_queries = torch.nn.Parameter(torch.randn(10, d_model) * 0.02)
+        self.item_proj = torch.nn.Linear(hidden, d_model, bias=False)
+
+        self.champ_keys = torch.nn.Parameter(torch.randn(37, d_model) * 0.02)
+        self.champ_proj = torch.nn.Linear(hidden, d_model, bias=False)
+        self.scale = 1.0 / (d_model ** 0.5)
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        i_ctx = self.item_proj(h).unsqueeze(1)    # [batch, 1, d_model]
+        c_ctx = self.champ_proj(h).unsqueeze(1)   # [batch, 1, d_model]
+
+        Q = self.item_queries.unsqueeze(0) + i_ctx # [batch, 10, d_model]
+        K = self.champ_keys.unsqueeze(0) + c_ctx   # [batch, 37, d_model]
+
+        return torch.bmm(Q, K.transpose(1, 2)) * self.scale
+
+
 class PredNetwork(torch.nn.Module):
     def __init__(self, input_size, layer_sizes, output_size, encoding_size) -> torch.nn.Module:
         super().__init__()
@@ -362,6 +393,9 @@ class PredNetwork(torch.nn.Module):
         # AlphaStar Case B Learnable Spatial Minimap Heatmap Head
         self.spatial_heatmap_head = SpatialHeatmapHead(h_last, d_model=64)
 
+        # AlphaStar Case B Learnable Item-to-Champion Heatmap Head
+        self.item_heatmap_head = ItemHeatmapHead(h_last, d_model=64)
+
     def predict_spatial_assignment(self, hidden_state: torch.Tensor, active_slots: List[int], max_units: int) -> Dict[int, int]:
         """AlphaStar Case B: Compute learned 2D heatmap scores and perform optimal collision-free bipartite matching."""
         if hidden_state.dim() == 1:
@@ -390,6 +424,39 @@ class PredNetwork(torch.nn.Module):
                     occupied.add(h_int)
                     assignment[u] = h_int
                     break
+
+        return assignment
+
+    def predict_item_assignment(self, hidden_state: torch.Tensor, active_item_slots: List[int], active_champ_slots: List[int]) -> List[Tuple[int, int]]:
+        """AlphaStar Case B: Compute learned 2D item heatmap scores and perform optimal bipartite matching."""
+        if hidden_state.dim() == 1:
+            hidden_state = hidden_state.unsqueeze(0)
+        with torch.no_grad():
+            x = self.relu(self.dense1(hidden_state))
+            for i in range(len(self.res_layers)):
+                residual = x
+                x = self.res_lns[i](self.res_layers[i](x))
+                x = self.relu(x) + residual
+            heatmaps = self.item_heatmap_head(x)  # [1, 10, 37]
+            scores = heatmaps[0].cpu().numpy()
+
+        pairs = []
+        for i_slot in active_item_slots:
+            for c_slot in active_champ_slots:
+                if 0 <= i_slot < 10 and 0 <= c_slot < 37:
+                    pairs.append((i_slot, c_slot, float(scores[i_slot, c_slot])))
+
+        pairs.sort(key=lambda p: p[2], reverse=True)
+
+        equipped_items = set()
+        champ_item_counts = collections.defaultdict(int)
+        assignment = []
+
+        for i_slot, c_slot, _ in pairs:
+            if i_slot not in equipped_items and champ_item_counts[c_slot] < 3:
+                equipped_items.add(i_slot)
+                champ_item_counts[c_slot] += 1
+                assignment.append((int(i_slot), int(c_slot)))
 
         return assignment
 

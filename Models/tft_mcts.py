@@ -171,10 +171,9 @@ def get_precreated_moves(player_id: str) -> List[TFTMove]:
         # Replaces 224 noisy micro-swaps with a single macro deployment decision [1, 0, 0]
         actions.append(TFTMove(1, 0, 0, index=1, player_id=player_id))
 
-        # Item Assign (6): 10 item bench slots -> 37 champion slots (board 0-27, bench 28-36)
-        for i in range(10):
-            for j in range(37):
-                actions.append(TFTMove(6, i, j, index=6, player_id=player_id))
+        # Item Assign (6): AlphaStar One-Shot Spatial Item Heatmap Macro Action
+        # Replaces 370 noisy permutations with a single macro item decision [6, 0, 0]
+        actions.append(TFTMove(6, 0, 0, index=6, player_id=player_id))
                     
         _GLOBAL_MOVES_CACHE[player_id] = actions
         _GLOBAL_MOVES_ARRAY[player_id] = np.array([m.to_env_action() for m in actions], dtype=np.int32)
@@ -351,31 +350,21 @@ class TFTState(MCTS_StateBase):
         other = ~is_move & ~is_buy & ~is_sell & ~is_item
 
         has_units = self._occupied_slots is not None and np.any(self._occupied_slots)
-        has_item_slots = self._items_on_bench is not None and np.any(self._items_on_bench)
 
         if has_units:
             occ_mask = self._occupied_slots[t1s]
-            occ_target = self._occupied_slots[t2s]
-
-            if has_item_slots:
-                item_mask = np.zeros(37, dtype=bool)
-                item_mask[:10] = self._items_on_bench[:10]
-                item_valid = is_item & item_mask[t1s] & occ_target
-            else:
-                item_valid = is_item & t1_mask[t1s] & occ_target
-
             valid = type_valid & (
                 is_move |
+                is_item |
                 (is_sell & occ_mask) |
                 (is_buy & t1_mask[t1s]) |
-                item_valid |
                 other
             )
         else:
             valid = type_valid & (
                 is_move |
+                is_item |
                 ((is_buy | is_sell) & t1_mask[t1s]) |
-                (is_item & t1_mask[t1s] & t2_mask[t2s]) |
                 other
             )
 
@@ -536,8 +525,8 @@ class TFTState(MCTS_StateBase):
 
             p_type = type_probs[a_type] if 0 <= a_type < dims[0] else 0.0
 
-            if a_type in (0, 1, 4):
-                # Pass, Move (Spatial Auto-Formation), Reroll: single macro actions, no target parameters required!
+            if a_type in (0, 1, 4, 6):
+                # Pass, Move (Spatial Auto-Formation), Reroll, Item (Spatial Auto-Equip): single macro actions!
                 scores[i] = p_type
             elif a_type == 5:
                 # Level Up: P(Level) * P(Mode | Level)
