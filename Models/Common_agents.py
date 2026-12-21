@@ -593,6 +593,46 @@ class WarlordAgent(BuyingAgent):
         warlord_units = ["garen", "jarvaniv", "katarina", "nidalee", "pyke", "vi", "zed", "xinzhao", "azir"]
         super().__init__(warlord_units, "WarlordAgent", global_buffer, save_data=save_data)
 
+class NinjaAssassinAgent(BuyingAgent):
+    """Ninja Assassin: Bursts backlines via Akali and Chosen spike; favors mana/crit."""
+    def __init__(self, global_buffer=None, save_data=False):
+        units = ["akali", "zed", "kennen", "shen", "diana", "pyke", "katarina", "talon"]
+        super().__init__(units, "NinjaAssassinAgent", global_buffer, save_data=save_data)
+
+class ElderwoodBrawlerAgent(BuyingAgent):
+    """Elderwood Brawler: Pairs durable frontline stats with flexible carries (Ashe/Nunu/Sett)."""
+    def __init__(self, global_buffer=None, save_data=False):
+        units = ["maokai", "lulu", "hecarim", "nunu", "veigar", "ashe", "ezreal", "tahmkench", "vi", "warwick", "sett"]
+        super().__init__(units, "ElderwoodBrawlerAgent", global_buffer, save_data=save_data)
+
+class VanguardMysticAgent(BuyingAgent):
+    """Vanguard Mystic: Shuts down mixed damage late game with armor and magic-resist layers."""
+    def __init__(self, global_buffer=None, save_data=False):
+        units = ["garen", "wukong", "thresh", "hecarim", "sejuani", "aatrox", "janna", "yuumi", "cassiopeia", "zilean", "shen"]
+        super().__init__(units, "VanguardMysticAgent", global_buffer, save_data=save_data)
+
+class DuelistExileAgent(BuyingAgent):
+    """Duelist Exile: Scales tempo around early Yasuo and late-game legendaries (Yone/Lee Sin)."""
+    def __init__(self, global_buffer=None, save_data=False):
+        units = ["yasuo", "fiora", "jax", "kalista", "xinzhao", "leesin", "yone"]
+        super().__init__(units, "DuelistExileAgent", global_buffer, save_data=save_data)
+
+META_ARCHETYPE_CLASSES = [
+    CultistAgent,
+    DivineAgent,
+    WarlordAgent,
+    NinjaAssassinAgent,
+    ElderwoodBrawlerAgent,
+    VanguardMysticAgent,
+    DuelistExileAgent,
+]
+
+def get_random_meta_archetype_agents(count: int = 4, global_buffer=None, save_data=False):
+    """Sample 'count' diverse meta-archetype heuristic agents from the Set 4 compositions."""
+    import random
+    sampled_classes = random.sample(META_ARCHETYPE_CLASSES, k=min(count, len(META_ARCHETYPE_CLASSES)))
+    return [cls(global_buffer=global_buffer, save_data=save_data) for cls in sampled_classes]
+
 class RerollAgent(BuyingAgent):
     def __init__(self, global_buffer=None, save_data=False):
         reroll_units = ["yasuo", "fiora", "vayne", "nidalee", "garen"]

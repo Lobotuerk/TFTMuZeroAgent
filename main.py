@@ -480,7 +480,11 @@ async def local_mode(args):
     from Models.global_buffer import create_global_buffer
     from Models.MuZero_torch_agent import MuZeroAgent
     from Models.MuZero_torch_trainer import Trainer
-    from Models.Common_agents import RandomAgent, CultistAgent, DivineAgent, WarlordAgent
+    from Models.Common_agents import (
+        RandomAgent, CultistAgent, DivineAgent, WarlordAgent,
+        NinjaAssassinAgent, ElderwoodBrawlerAgent, VanguardMysticAgent, DuelistExileAgent,
+        get_random_meta_archetype_agents
+    )
     from Models.agent_manager import create_custom_agent_setup
     from training_orchestrator import _GameWorker
 
@@ -516,7 +520,7 @@ async def local_mode(args):
         )
         print("[Local] Resumed weights from ./checkpoint/model_1hour_trained.pth")
 
-    # Initialize League Checkpoint Pool for Prioritized Fictitious Self-Play
+    # Initialize League Checkpoint Pool for Prioritized Fictitious Self-Play (PFSP)
     os.makedirs("./checkpoint/league", exist_ok=True)
     import glob, shutil
     for seed_ckpt in ["./checkpoint/current_1000", "./checkpoint/current_2000", "./checkpoint/model_1hour_trained.pth"]:
@@ -525,24 +529,42 @@ async def local_mode(args):
             if not os.path.isfile(dest):
                 shutil.copy(seed_ckpt, dest)
 
-    league_agent = MuZeroAgent(
-        agent_name="League_Champion",
+    league_agent_1 = MuZeroAgent(
+        agent_name="League_Champion_1",
         global_buffer=orch.global_buffer,
         training=False,
         simulations=config.COLLECTION_SIMULATIONS,
     )
-    league_ckpts = glob.glob("./checkpoint/league/*.pth")
-    if league_ckpts:
-        chosen = random.choice(league_ckpts)
-        league_agent.load_weights_from_state_dict(torch.load(chosen, map_location="cuda" if torch.cuda.is_available() else "cpu"))
-        print(f"[League] Initialized League Champion opponent with: {chosen}")
+    league_agent_2 = MuZeroAgent(
+        agent_name="League_Champion_2",
+        global_buffer=orch.global_buffer,
+        training=False,
+        simulations=config.COLLECTION_SIMULATIONS,
+    )
+
+    def _refresh_league_opponents():
+        ckpts = glob.glob("./checkpoint/league/*.pth")
+        if ckpts:
+            c1 = random.choice(ckpts)
+            c2 = random.choice(ckpts)
+            league_agent_1.load_weights(c1)
+            league_agent_2.load_weights(c2)
+            print(f"[League] Active opponents: {os.path.basename(c1)} & {os.path.basename(c2)}")
+
+    _refresh_league_opponents()
+
+    # Sample 4 diverse Set 4 meta-archetype heuristic opponents (eliminating random bots)
+    archetype_bots = get_random_meta_archetype_agents(4)
+    print(f"[Meta Lobby] Sampled Archetypes: {[b.agent_type for b in archetype_bots]}")
 
     collection_configs = [
-        (orch.current_model, 2),       # Active learning agents
-        (league_agent, 2),             # Historical tournament champions (self-play arms race!)
-        (CultistAgent(), 1),           # Scripted Galio synergy
-        (DivineAgent(), 1),            # Scripted Divine synergy
-        (RandomAgent("Random"), 2),    # Exploratory baseline
+        (orch.current_model, 2),       # 2 Active learning agents
+        (league_agent_1, 1),           # Historical tournament champion 1
+        (league_agent_2, 1),           # Historical tournament champion 2
+        (archetype_bots[0], 1),        # Meta archetype 1
+        (archetype_bots[1], 1),        # Meta archetype 2
+        (archetype_bots[2], 1),        # Meta archetype 3
+        (archetype_bots[3], 1),        # Meta archetype 4
     ]
     orch.agent_manager, _ = create_custom_agent_setup(collection_configs)
     num_workers = cfg.concurrent_games if cfg.concurrent_games > 0 else 4
@@ -620,12 +642,16 @@ async def local_mode(args):
                 last_eval_time = now
                 print(f"\n[Local] Running milestone evaluation tournament at step {orch.training_step}...", flush=True)
                 orch.current_model.set_training(False)
+                eval_archetypes = get_random_meta_archetype_agents(4)
                 eval_configs = [
                     (orch.current_model, 1),
-                    (RandomAgent("EvalRandom"), 3),
-                    (CultistAgent(), 2),
-                    (DivineAgent(), 1),
-                    (WarlordAgent(), 1),
+                    (league_agent_1, 1),
+                    (league_agent_2, 1),
+                    (eval_archetypes[0], 1),
+                    (eval_archetypes[1], 1),
+                    (eval_archetypes[2], 1),
+                    (eval_archetypes[3], 1),
+                    (CultistAgent(), 1),
                 ]
                 eval_mgr, _ = create_custom_agent_setup(eval_configs)
                 os.makedirs("./replays", exist_ok=True)
@@ -649,12 +675,7 @@ async def local_mode(args):
                                 orch._prune_checkpoints("./checkpoint/league", "champ_*.pth", max_keep=8)
                 eval_mgr.shutdown()
                 orch.current_model.set_training(True)
-
-                league_ckpts = glob.glob("./checkpoint/league/*.pth")
-                if league_ckpts:
-                    chosen = random.choice(league_ckpts)
-                    league_agent.load_weights_from_state_dict(torch.load(chosen, map_location="cuda" if torch.cuda.is_available() else "cpu"))
-                    print(f"[League] Active league opponent updated to: {chosen}", flush=True)
+                _refresh_league_opponents()
 
     except KeyboardInterrupt:
         print("\n[Local] Training interrupted by user.")
