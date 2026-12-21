@@ -62,6 +62,12 @@
 
     .hex-slot { width: 72px; height: 72px; background: #1a212e; border: 1px dashed #2b384e; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; font-size: 0.75rem; text-align: center; transition: all 0.2s ease; }
     .hex-slot.occupied { border-style: solid; background: var(--bg-card); box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
+    .hex-slot.selected, .bench-slot.selected, .item-slot.selected {
+      outline: 3px solid #38bdf8 !important;
+      box-shadow: 0 0 14px #38bdf8 !important;
+      transform: scale(1.05);
+      z-index: 10;
+    }
     .hex-slot.cost-1 { border-color: var(--cost-1); }
     .hex-slot.cost-2 { border-color: var(--cost-2); }
     .hex-slot.cost-3 { border-color: var(--cost-3); }
@@ -198,6 +204,7 @@
         <div class="shop-buttons">
           <button class="shop-btn" onclick="sendHumanAction([4, 0, 0])">Reroll (2g) [D]</button>
           <button class="shop-btn" onclick="sendHumanAction([5, 0, 0])">Buy XP (4g) [F]</button>
+          <button id="sell-btn" class="shop-btn" onclick="sellSelectedUnit()" style="background:#8b1e2c; border-color:#e74c3c; display:none;">Sell Unit [E]</button>
           <button class="shop-btn" onclick="sendHumanAction([0, 0, 0])" style="background:#212c40; border-color:#4c82fb;">Pass / End Turn [Space]</button>
         </div>
         <div class="shop-cards" id="shop-cards"></div>
@@ -243,6 +250,9 @@
     let playInterval = null;
     let playbackDelay = 1000;
     let appMode = "replay"; // "replay" or "live"
+    let selectedUnitIdx = null; // 0..27 for board, 28..36 for bench
+    let selectedItemIdx = null; // 0..9 for item bench
+    let currentSnapshot = null;
 
     async function init() {
       await loadReplaysList();
@@ -257,6 +267,7 @@
         if (appMode !== "live") return;
         if (e.key === "d" || e.key === "D") sendHumanAction([4, 0, 0]);
         else if (e.key === "f" || e.key === "F") sendHumanAction([5, 0, 0]);
+        else if (e.key === "e" || e.key === "E") sellSelectedUnit();
         else if (e.key === " " || e.key === "Spacebar") { e.preventDefault(); sendHumanAction([0, 0, 0]); }
         else if (e.key >= "1" && e.key <= "5") {
           const idx = parseInt(e.key, 10) - 1;
@@ -362,6 +373,7 @@
     }
 
     function updateUI(snapshot) {
+      currentSnapshot = snapshot;
       document.getElementById("step-scrubber").max = totalSteps;
       document.getElementById("step-scrubber").value = currentStep;
       document.getElementById("step-counter").textContent = `Step ${currentStep} / ${totalSteps}`;
@@ -423,8 +435,11 @@
         for (let x = 0; x < 7; x++) {
           const idx = y * 7 + x;
           const champ = board[idx];
+          const isSelected = selectedUnitIdx === idx;
           const slot = document.createElement("div");
-          slot.className = "hex-slot" + (champ ? ` occupied cost-${champ.cost}` : "");
+          slot.className = "hex-slot" + (champ ? ` occupied cost-${champ.cost}` : "") + (isSelected ? " selected" : "");
+          slot.style.cursor = appMode === "live" ? "pointer" : "default";
+          slot.onclick = () => onSlotClick(idx, !!champ);
           if (champ) {
             slot.innerHTML = `
               <div class="unit-stars">${"★".repeat(champ.stars)}</div>
@@ -443,9 +458,13 @@
     function renderBench(bench) {
       const container = document.getElementById("bench-row");
       container.innerHTML = "";
-      bench.forEach(champ => {
+      bench.forEach((champ, i) => {
+        const globalIdx = 28 + i;
+        const isSelected = selectedUnitIdx === globalIdx;
         const slot = document.createElement("div");
-        slot.className = "bench-slot" + (champ ? ` occupied cost-${champ.cost}` : "");
+        slot.className = "bench-slot" + (champ ? ` occupied cost-${champ.cost}` : "") + (isSelected ? " selected" : "");
+        slot.style.cursor = appMode === "live" ? "pointer" : "default";
+        slot.onclick = () => onSlotClick(globalIdx, !!champ);
         if (champ) {
           slot.innerHTML = `
             <div class="unit-stars">${"★".repeat(champ.stars)}</div>
@@ -459,13 +478,72 @@
     function renderItemBench(items) {
       const container = document.getElementById("item-row");
       container.innerHTML = "";
-      items.forEach(item => {
+      items.forEach((item, itemIdx) => {
+        const isSelected = selectedItemIdx === itemIdx;
         const slot = document.createElement("div");
-        slot.className = "item-slot" + (item ? " has-item" : "");
+        slot.className = "item-slot" + (item ? " has-item" : "") + (isSelected ? " selected" : "");
+        slot.style.cursor = (appMode === "live" && item) ? "pointer" : "default";
+        slot.onclick = () => onItemClick(itemIdx, !!item);
         slot.textContent = item ? item.replace(/_/g, " ").slice(0, 10) : "";
-        slot.title = item || "Empty item slot";
+        slot.title = item ? `Click to select item, then click unit to equip` : "Empty item slot";
         container.appendChild(slot);
       });
+    }
+
+    function onSlotClick(targetSlotIdx, hasChamp) {
+      if (appMode !== "live") return;
+
+      if (selectedItemIdx !== null) {
+        if (hasChamp) {
+          sendHumanAction([6, selectedItemIdx, targetSlotIdx]);
+        }
+        selectedItemIdx = null;
+        updateSelectionUI();
+        return;
+      }
+
+      if (selectedUnitIdx !== null) {
+        if (selectedUnitIdx !== targetSlotIdx) {
+          sendHumanAction([1, selectedUnitIdx, targetSlotIdx]);
+        }
+        selectedUnitIdx = null;
+        updateSelectionUI();
+        return;
+      }
+
+      if (hasChamp) {
+        selectedUnitIdx = targetSlotIdx;
+        updateSelectionUI();
+      }
+    }
+
+    function onItemClick(itemIdx, hasItem) {
+      if (appMode !== "live" || !hasItem) return;
+      if (selectedItemIdx === itemIdx) {
+        selectedItemIdx = null;
+      } else {
+        selectedItemIdx = itemIdx;
+        selectedUnitIdx = null;
+      }
+      updateSelectionUI();
+    }
+
+    function sellSelectedUnit() {
+      if (selectedUnitIdx !== null && appMode === "live") {
+        sendHumanAction([3, selectedUnitIdx, 0]);
+        selectedUnitIdx = null;
+        updateSelectionUI();
+      }
+    }
+
+    function updateSelectionUI() {
+      const sellBtn = document.getElementById("sell-btn");
+      if (sellBtn) {
+        sellBtn.style.display = selectedUnitIdx !== null ? "block" : "none";
+      }
+      if (currentSnapshot) {
+        updateUI(currentSnapshot);
+      }
     }
 
     function renderShop(shop) {
