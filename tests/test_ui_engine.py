@@ -69,3 +69,44 @@ def test_live_game_session():
     snap_after = live.step_human_action([2, 0, 0])
     assert snap_after["step_index"] == 1
     assert "player_0" in snap_after["players"]
+
+
+def test_traits_and_chosen_synergy_validation():
+    from TFTSet4Gym.tft_set4_gym.champion import champion
+
+    # 1. Test normal champion traits
+    garen = champion("garen")
+    serialized_garen = serialize_champion(garen)
+    assert "warlord" in serialized_garen["traits"]
+    assert "vanguard" in serialized_garen["traits"]
+    assert serialized_garen["chosen"] is False
+    assert serialized_garen["chosen_trait"] is None
+
+    # 2. Test chosen champion
+    chosen_garen = champion("garen", chosen="vanguard")
+    serialized_chosen = serialize_champion(chosen_garen)
+    assert serialized_chosen["chosen"] is True
+    assert serialized_chosen["chosen_trait"] == "vanguard"
+    assert "vanguard" in serialized_chosen["traits"]
+
+    # 3. Test synergy +2 contribution on player board
+    env = parallel_env()
+    env.reset(seed=42)
+    p0 = env.PLAYERS["player_0"]
+
+    # Clear board
+    for x in range(7):
+        for y in range(4):
+            p0.board[x][y] = None
+
+    p0.board[0][0] = chosen_garen
+    p0.chosen = "vanguard"
+    p0.update_team_tiers()
+
+    p_data = serialize_player("player_0", p0, shop=[], is_alive=True)
+    vanguard_syn = next((s for s in p_data["synergies"] if s["trait"] == "vanguard"), None)
+
+    assert vanguard_syn is not None, "Vanguard synergy should be active"
+    assert vanguard_syn["count"] == 2, "Chosen Vanguard must provide 2 counts (1 unit + 1 chosen bonus)"
+    assert vanguard_syn["is_chosen"] is True, "Synergy must be flagged as chosen"
+    assert vanguard_syn["tier"] == 1, "2 Vanguards must trigger Tier 1 synergy"

@@ -76,13 +76,16 @@
 
     .unit-stars { color: var(--accent-gold); font-size: 0.65rem; margin-bottom: 2px; }
     .unit-name { font-weight: 600; text-transform: capitalize; font-size: 0.72rem; }
+    .unit-traits { display: flex; gap: 2px; margin-top: 2px; flex-wrap: wrap; justify-content: center; }
+    .trait-tag { background: #1e2638; padding: 1px 3px; border-radius: 3px; font-size: 0.52rem; color: #94a3b8; text-transform: capitalize; }
+    .chosen-banner { background: linear-gradient(135deg, #d946ef, #8b5cf6); color: #fff; font-size: 0.52rem; font-weight: 700; padding: 1px 4px; border-radius: 3px; margin-top: 2px; text-transform: uppercase; box-shadow: 0 0 8px rgba(217, 70, 239, 0.7); }
     .unit-items { display: flex; gap: 2px; margin-top: 4px; }
     .item-pip { width: 14px; height: 14px; background: #34495e; border-radius: 3px; font-size: 0.55rem; display: flex; align-items: center; justify-content: center; text-transform: uppercase; color: #fff; }
 
     /* Champion Bench (9 Slots) */
     .bench-container { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 680px; }
     .bench-row { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
-    .bench-slot { height: 60px; background: #161b26; border: 1px dashed #283346; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.7rem; text-align: center; }
+    .bench-slot { height: 68px; background: #161b26; border: 1px dashed #283346; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.7rem; text-align: center; }
     .bench-slot.occupied { border-style: solid; background: var(--bg-card); }
 
     /* Item Bench (10 Slots) */
@@ -97,13 +100,12 @@
     .shop-btn { background: var(--bg-card); border: 1px solid #334155; color: var(--text-main); padding: 6px 12px; border-radius: 4px; font-size: 0.75rem; cursor: pointer; text-align: center; font-weight: 600; }
     .shop-btn:hover { background: #2d3748; }
     .shop-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: 1; margin-left: 10px; }
-    .shop-card { height: 58px; background: #131822; border-radius: 6px; border: 2px solid #2b3648; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 0.75rem; font-weight: 600; text-transform: capitalize; }
-    .shop-card.cost-1 { border-color: var(--cost-1); }
-    .shop-card.cost-2 { border-color: var(--cost-2); }
-    .shop-card.cost-3 { border-color: var(--cost-3); }
-    .shop-card.cost-4 { border-color: var(--cost-4); }
-    .shop-card.cost-5 { border-color: var(--cost-5); }
-    .shop-cost { font-size: 0.65rem; color: var(--text-muted); margin-top: 2px; }
+    .shop-card { height: 68px; background: #131822; border-radius: 6px; border: 2px solid #2b3648; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 0.75rem; font-weight: 600; text-transform: capitalize; padding: 4px; }
+    .shop-card.is-chosen { border-color: #d946ef !important; box-shadow: 0 0 10px rgba(217, 70, 239, 0.4); }
+    .shop-chosen-tag { background: #d946ef; color: #fff; font-size: 0.52rem; font-weight: 700; padding: 1px 4px; border-radius: 3px; margin-bottom: 2px; text-transform: uppercase; }
+    .shop-traits { font-size: 0.58rem; color: var(--text-muted); text-transform: capitalize; margin-top: 2px; }
+    .shop-cost { font-size: 0.65rem; color: var(--text-muted); margin-top: 1px; }
+    .synergy-chosen { color: #d946ef; font-size: 0.68rem; font-weight: 700; margin-left: 4px; }
 
     /* Sidebar: Scoreboard & Player Switcher */
     .sidebar-right { background: var(--bg-panel); border-left: 1px solid #222c3c; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
@@ -421,7 +423,13 @@
       synergies.forEach(s => {
         const div = document.createElement("div");
         div.className = `synergy-badge tier-${s.tier}`;
-        div.innerHTML = `<span style="text-transform: capitalize;">${s.trait.replace('_', ' ')}</span><strong>${s.count}</strong>`;
+        div.innerHTML = `
+          <div style="display:flex; align-items:center; gap:4px;">
+            <span style="text-transform: capitalize;">${s.trait.replace('_', ' ')}</span>
+            ${s.is_chosen ? `<span class="synergy-chosen" title="Chosen unit grants +2 toward this trait!">&#10024; Chosen (+2)</span>` : ''}
+          </div>
+          <strong>${s.count}</strong>
+        `;
         el.appendChild(div);
       });
     }
@@ -437,13 +445,15 @@
           const champ = board[idx];
           const isSelected = selectedUnitIdx === idx;
           const slot = document.createElement("div");
-          slot.className = "hex-slot" + (champ ? ` occupied cost-${champ.cost}` : "") + (isSelected ? " selected" : "");
+          slot.className = "hex-slot" + (champ ? ` occupied cost-${Math.min(champ.cost, 5)}` : "") + (isSelected ? " selected" : "");
           slot.style.cursor = appMode === "live" ? "pointer" : "default";
           slot.onclick = () => onSlotClick(idx, !!champ);
           if (champ) {
             slot.innerHTML = `
               <div class="unit-stars">${"★".repeat(champ.stars)}</div>
               <div class="unit-name">${champ.name}</div>
+              ${champ.chosen ? `<div class="chosen-banner">★ ${champ.chosen_trait || 'Chosen'} (+2)</div>` : ''}
+              <div class="unit-traits">${(champ.traits || []).slice(0, 2).map(t => `<span class="trait-tag">${t}</span>`).join("")}</div>
               <div class="unit-items">
                 ${champ.items.map(it => `<div class="item-pip" title="${it}">${it[0]}</div>`).join("")}
               </div>
@@ -462,13 +472,15 @@
         const globalIdx = 28 + i;
         const isSelected = selectedUnitIdx === globalIdx;
         const slot = document.createElement("div");
-        slot.className = "bench-slot" + (champ ? ` occupied cost-${champ.cost}` : "") + (isSelected ? " selected" : "");
+        slot.className = "bench-slot" + (champ ? ` occupied cost-${Math.min(champ.cost, 5)}` : "") + (isSelected ? " selected" : "");
         slot.style.cursor = appMode === "live" ? "pointer" : "default";
         slot.onclick = () => onSlotClick(globalIdx, !!champ);
         if (champ) {
           slot.innerHTML = `
             <div class="unit-stars">${"★".repeat(champ.stars)}</div>
             <div class="unit-name">${champ.name}</div>
+            ${champ.chosen ? `<div class="chosen-banner">★ ${champ.chosen_trait || 'Chosen'}</div>` : ''}
+            <div class="unit-traits">${(champ.traits || []).slice(0, 2).map(t => `<span class="trait-tag">${t}</span>`).join("")}</div>
           `;
         }
         container.appendChild(slot);
@@ -552,13 +564,18 @@
       shop.forEach((card, idx) => {
         const div = document.createElement("div");
         if (card) {
-          div.className = `shop-card cost-${card.cost}`;
+          div.className = `shop-card cost-${Math.min(card.cost, 5)}` + (card.is_chosen ? " is-chosen" : "");
           div.style.cursor = appMode === "live" ? "pointer" : "default";
           div.onclick = () => {
             if (appMode === "live") sendHumanAction([2, idx, 0]);
           };
           div.title = appMode === "live" ? `Click or press [${idx+1}] to buy` : "";
-          div.innerHTML = `<div>${card.name} [${idx+1}]</div><div class="shop-cost">${card.cost}g</div>`;
+          div.innerHTML = `
+            ${card.is_chosen ? `<div class="shop-chosen-tag">★ CHOSEN: ${card.chosen_trait} (+2)</div>` : ''}
+            <div>${card.name} [${idx+1}]</div>
+            <div class="shop-traits">${(card.traits || []).join(" • ")}</div>
+            <div class="shop-cost">${card.cost}g</div>
+          `;
         } else {
           div.className = "shop-card";
           div.innerHTML = `<span style="color:#444;">Empty</span>`;

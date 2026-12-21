@@ -12,11 +12,13 @@ from typing import Dict, Any, List, Optional
 try:
     from TFTSet4Gym.tft_set4_gym.stats import COST
     from TFTSet4Gym.tft_set4_gym.tft_simulator import parallel_env
+    from TFTSet4Gym.tft_set4_gym import origin_class_stats
 except ImportError:
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "TFTSet4Gym"))
     from TFTSet4Gym.tft_set4_gym.stats import COST
     from TFTSet4Gym.tft_set4_gym.tft_simulator import parallel_env
+    from TFTSet4Gym.tft_set4_gym import origin_class_stats
 
 
 def serialize_champion(champ: Any) -> Optional[Dict[str, Any]]:
@@ -26,8 +28,10 @@ def serialize_champion(champ: Any) -> Optional[Dict[str, Any]]:
     name = getattr(champ, "name", "unknown")
     cost = COST.get(name, 1)
     stars = getattr(champ, "stars", 1)
-    chosen = bool(getattr(champ, "chosen", False))
+    chosen = getattr(champ, "chosen", False)
+    chosen_trait = str(chosen) if chosen and isinstance(chosen, str) else None
     items = [str(item) for item in getattr(champ, "items", []) if item]
+    traits = list(getattr(champ, "origin", origin_class_stats.origin_class.get(name, [])))
     health = float(getattr(champ, "health", 100.0))
     max_health = float(getattr(champ, "max_health", 100.0))
 
@@ -35,7 +39,9 @@ def serialize_champion(champ: Any) -> Optional[Dict[str, Any]]:
         "name": name,
         "cost": cost,
         "stars": stars,
-        "chosen": chosen,
+        "chosen": bool(chosen),
+        "chosen_trait": chosen_trait,
+        "traits": traits,
         "items": items,
         "health": health,
         "max_health": max_health,
@@ -63,32 +69,51 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
         item = player.item_bench[i] if hasattr(player, "item_bench") and i < len(player.item_bench) else None
         item_slots.append(str(item) if item else None)
 
-    # 5 shop slots
+    # 5 shop slots with traits and chosen status
     shop_cards = []
     for s in (shop or []):
         if s and s != " ":
+            is_chosen = s.endswith("_c")
+            if is_chosen:
+                parts = s.split('_')
+                base_name = parts[0]
+                chosen_trait = parts[1] if len(parts) >= 3 else parts[0]
+                card_cost = COST.get(base_name, 1) * 3
+                card_traits = list(origin_class_stats.origin_class.get(base_name, []))
+            else:
+                base_name = s
+                chosen_trait = None
+                card_cost = COST.get(base_name, 1)
+                card_traits = list(origin_class_stats.origin_class.get(base_name, []))
             shop_cards.append({
-                "name": s,
-                "cost": COST.get(s, 1),
+                "name": base_name,
+                "cost": card_cost,
+                "is_chosen": is_chosen,
+                "chosen_trait": chosen_trait,
+                "traits": card_traits,
             })
         else:
             shop_cards.append(None)
     while len(shop_cards) < 5:
         shop_cards.append(None)
 
-    # Active synergies / traits
+    # Active synergies / traits with chosen +2 bonus tracking
+    player_chosen = getattr(player, "chosen", None)
+    chosen_trait_name = str(player_chosen) if player_chosen and isinstance(player_chosen, str) else None
+
     synergies = []
     comp = getattr(player, "team_composition", {})
     tiers = getattr(player, "team_tiers", {})
     for trait, count in comp.items():
         if count > 0:
             tier = tiers.get(trait, 0)
+            is_chosen_trait = (chosen_trait_name == trait)
             synergies.append({
                 "trait": trait,
                 "count": count,
                 "tier": tier,
+                "is_chosen": is_chosen_trait,
             })
-    # Sort synergies by active tier descending, then count descending
     synergies.sort(key=lambda s: (s["tier"], s["count"]), reverse=True)
 
     return {
@@ -104,6 +129,7 @@ def serialize_player(player_id: str, player: Any, shop: List[Any], is_alive: boo
         "win_streak": int(getattr(player, "win_streak", 0)),
         "loss_streak": int(getattr(player, "loss_streak", 0)),
         "turns_for_combat": int(getattr(player, "turns_for_combat", 10)),
+        "chosen": chosen_trait_name,
         "board": board_slots,
         "bench": bench_slots,
         "item_bench": item_slots,
