@@ -183,7 +183,7 @@
         </div>
         <div class="vital-row">
           <span>Round Action Budget</span>
-          <span id="v-actions-left" class="vital-val">10 / 10</span>
+          <span id="v-actions-left" class="vital-val">30 / 30</span>
         </div>
       </div>
 
@@ -217,6 +217,7 @@
         <div class="shop-buttons">
           <button class="shop-btn" onclick="sendHumanAction([4, 0, 0])">Reroll (2g) [D]</button>
           <button class="shop-btn" onclick="sendHumanAction([5, 0, 0])">Buy XP (4g) [F]</button>
+          <button class="shop-btn" onclick="buyMaxXP()" title="Buy as much XP as needed to level up" style="background:#1e293b; border-color:#38bdf8;">Level Up [Shift+F]</button>
           <button id="sell-btn" class="shop-btn" onclick="sellSelectedUnit()" style="background:#8b1e2c; border-color:#e74c3c; display:none;">Sell Unit [E]</button>
           <button class="shop-btn" onclick="sendHumanAction([0, 0, 0])" style="background:#212c40; border-color:#4c82fb;">Pass / End Turn [Space]</button>
         </div>
@@ -279,6 +280,7 @@
       window.addEventListener("keydown", (e) => {
         if (appMode !== "live") return;
         if (e.key === "d" || e.key === "D") sendHumanAction([4, 0, 0]);
+        else if (e.key === "F" && e.shiftKey) { e.preventDefault(); buyMaxXP(); }
         else if (e.key === "f" || e.key === "F") sendHumanAction([5, 0, 0]);
         else if (e.key === "e" || e.key === "E") sellSelectedUnit();
         else if (e.key === " " || e.key === "Spacebar") { e.preventDefault(); sendHumanAction([0, 0, 0]); }
@@ -287,6 +289,19 @@
           sendHumanAction([2, idx, 0]);
         }
       });
+    }
+
+    async function buyMaxXP() {
+      if (appMode !== "live" || !currentSnapshot) return;
+      const p = currentSnapshot.players["player_0"];
+      if (!p || p.level >= 9) return;
+      const expNeeded = p.exp_to_level || 0;
+      const timesNeeded = Math.ceil(expNeeded / 4);
+      const maxAffordable = Math.floor(p.gold / 4);
+      const toBuy = Math.min(timesNeeded, maxAffordable);
+      for (let i = 0; i < toBuy; i++) {
+        await sendHumanAction([5, 0, 0]);
+      }
     }
 
     async function toggleMode() {
@@ -436,7 +451,7 @@
       document.getElementById("v-units").textContent = `${player.num_units_in_play} / ${player.max_units}`;
       const streakText = player.win_streak > 0 ? `🔥 W${player.win_streak}` : (player.loss_streak > 0 ? `💀 L${player.loss_streak}` : "None");
       document.getElementById("v-streak").textContent = streakText;
-      document.getElementById("v-actions-left").textContent = player.turns_for_combat !== undefined ? `${player.turns_for_combat} / 10` : "—";
+      document.getElementById("v-actions-left").textContent = player.turns_for_combat !== undefined ? `${player.turns_for_combat} / 30` : "—";
 
       const combat = player.last_combat;
       let combatHtml = "—";
