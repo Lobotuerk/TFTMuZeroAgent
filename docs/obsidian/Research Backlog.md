@@ -84,9 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-33: Combat History Opponent Name Resolution
+### TASK-34: Synergy Threshold Interval Display & Milestone Tooltips
 - **Status**: `completed`
 - **Component**: `ui/engine.py`, `ui/index.html`
+- **Resolution**:
+  - Enhanced synergy serialization in `ui/engine.py` to calculate the current active milestone and next threshold interval (e.g. `1 / 2`, `2 / 4`, `3 / 4`, `4 / 6`).
+  - Added tier tags (`[T1]`, `[T2]`, `[T3]`, `[T4]`) with official bronze, silver, gold, and chromatic styling in `ui/index.html`.
+  - Inactive synergies now display their next activation milestone (e.g. `1 / 2` or `2 / 3`), and active synergies display progress toward the next tier (e.g. `2 / 4`).
+  - Added milestone progression tooltips on hover (e.g. `Milestones: 2 > 4 > 6 > 8`).
+- **Verification Metric**: Verified interval string generation and tier calculation across 1, 2, and 4 unit Vanguard thresholds; all 219 unit and integration tests passing.
 - **Resolution**:
   - Replaced raw seat identifiers (`player_1`, `player_3`) in the Player Vitals combat history with human-readable agent names.
   - Implemented `getAgentLabel(opp, snapshot)` in `ui/index.html` and resolved `opponent_label` in `ui/engine.py` using `snapshot.agent_labels` and scoreboard metadata.
