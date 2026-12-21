@@ -84,9 +84,18 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-35: Expanded Action Budget (ACTIONS_PER_TURN = 30) & Macro Level-Up
+### TASK-36: Simulator-Level Macro Leveling Actions ([5, 1, 0] & [5, 2, 0])
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/config.py`, `config.py`, `ui/index.html`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/player.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`, `Models/tft_mcts.py`, `Models/MuZero_torch_trainer.py`
+- **Resolution**:
+  - Addressed the fundamental RL credit assignment bottleneck where MCTS at depth $d=2$ was blind to level-ups requiring 6–9 consecutive atomic clicks.
+  - Implemented simulator-level macro actions without altering action space dimensions (`ACTION_DIM = [7, 37, 37]`):
+    - `[5, 0, 0]`: Atomic Level Up (buys 4 XP for 4g; 100% backward compatible).
+    - `[5, 1, 0]`: Macro Level to Next Level (`buy_exp_to_next_level()`), buying the exact XP needed to cross the level boundary in a single step.
+    - `[5, 2, 0]`: Macro Level to 50g Interest (`buy_exp_above_interest()`), spending excess gold above 50 on XP in a single step.
+  - Wired `TFTMove(5, 1, 0)` and `TFTMove(5, 2, 0)` into MCTS `get_precreated_moves()`, allowing tree search to evaluate level-ups as 1-step branches and explore late-game carry transitions.
+  - Gated Target 1 policy loss in `MuZero_torch_trainer.py` on action type 5 so the network actively learns when to jump an entire level.
+- **Verification Metric**: Verified leveling from Level 4 to 5 in 1 step with `[5, 1, 0]` and gold preservation with `[5, 2, 0]`; all 219 unit and integration tests passing.
 - **Resolution**:
   - Found that `TFTSet4Gym` hardcoded `ACTIONS_PER_TURN = 10` in its internal config, causing turns to abruptly terminate after 10 clicks and making heavy roll-downs or leveling up from level 6 to 7 impossible in a single turn.
   - Increased `ACTIONS_PER_TURN` to 30 in both `TFTSet4Gym/tft_set4_gym/config.py` and `config.py`.
