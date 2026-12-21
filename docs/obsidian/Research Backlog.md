@@ -84,11 +84,12 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-23: Unit Traits Display, Chosen Indicators & Synergy +2 Bonus Validation
+### TASK-24: Checkpoint Compatibility & Legacy Shop Contract Remediation
 - **Status**: `completed`
-- **Component**: `ui/engine.py`, `ui/index.html`, `tests/test_ui_engine.py`
+- **Component**: `Models/MuZero_torch_agent.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/step_function.py`
 - **Resolution**:
-  - **Unit Traits**: Serialized each unit's origins/classes (`champ.origin`) in `ui/engine.py`. Rendered mini trait badges (`[Warlord] [Vanguard]`) under each champion card on both board and bench.
-  - **Chosen Identification**: Identified the exact chosen trait string (`champ.chosen`) and rendered glowing magenta/gold banners (`★ Chosen: Vanguard (+2)`) on cards. Displayed special Chosen banners and $3\times$ gold cost tags in the shop.
-  - **Synergy +2 Validation**: Validated that placing a Chosen unit on the board awards +2 counts toward that trait ($1 \text{ base unit} + 1 \text{ chosen bonus} = 2$), triggering the synergy tier. Highlighted the active synergy in the left panel with `✨ Chosen (+2)`.
-- **Verification Metric**: Unit test `test_traits_and_chosen_synergy_validation` passing; all 216 unit and integration tests passing.
+  - Analyzed checkpoint compatibility after fixing the `batch_shop()` card index contract.
+  - Confirmed that the neural network architecture (`ACTION_DIM = [7, 37, 37]`), action mask (`action_mask[7:12]`), and MCTS action generator (`TFTMove(2, 0..4, 0)`) have always targeted shop slots $0 \dots 4$.
+  - Fixed `MuZeroAgent.load_weights()` device parameter resolution. Verified that all checkpoints load with zero missing or unexpected keys.
+  - Explained that while checkpoints load and run without crashing, the policy head's prior expectations for buy actions previously suffered from the simulator mapping $0 \dots 4$ to Champion IDs $0 \dots 4$ (Aatrox, Ahri, Akali, Annie, Aphelios). The agent can now buy all 58 champions from any shop slot, and fine-tuning from `latest_model.pth` rapidly adapts the buy distribution while preserving representation and value calibration.
+- **Verification Metric**: Verified `latest_model.pth` loads and executes MCTS inference without error; all 216 unit and integration tests passing.
