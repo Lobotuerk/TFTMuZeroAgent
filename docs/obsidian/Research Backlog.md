@@ -84,9 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-31: Entity Transformer Merge & Simulator Log Redirection to logs/
+### TASK-32: Live Arena Spectator Tab Fix, Combat Outcomes & EXP-to-Level Tracking
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/game_round.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/pool.py`, `config.py`
+- **Component**: `ui/index.html`, `ui/engine.py`, `training_orchestrator.py`, `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/`
+- **Resolution**:
+  - **Live Arena Spectator Tab Bug**: Fixed a bug in `ui/index.html` where clicking an opponent seat tab in live play mode triggered `loadStep(currentStep)`, fetching a disk replay and overwriting the live game state. Clicking seats in live play now simply re-renders `currentSnapshot` for that seat with zero network calls.
+  - **Replay Agent Labels**: Integrated `agent_names` dictionary into `GameRecorder` metadata in `TFTSet4Gym/tft_set4_gym/game_recorder.py` and `_GameWorker.run_game()`. When scrubbing replays, each player tab now displays the exact agent name (`MuZero_Learner`, `League_Champion`, `CultistAgent`, etc.).
+  - **Combat Outcomes & Round 2 Minion Damage**: Added `last_combat_won`, `last_opponent_name`, and `last_combat_damage` tracking across `minion.py` and `game_round.py`. Displayed a combat banner in Player Vitals (`⚔️ Won vs player_3 (+0 dmg)` or `💔 Defeat vs Minions (PvE) (-1 HP)`). Explained why round 2 incurs damage: round 2 spawns 4 minions (`ThirdMinion`), which deal 1 damage per surviving minion if the player's early board is empty or has only 1 weak unit.
+  - **EXP to Level Up Validation**: Added `exp_to_level` and `level_cost` calculation to `serialize_player()` and rendered `Lv X (exp/cost XP) [N to Lv X+1]` in the UI. Formally validated that the MuZero agent's raw observation tensor at index 4 of `player_state` (`obs['tensor'][4]`) strictly contains this exact `exp_to_level` float.
+- **Verification Metric**: Validated `exp_to_level` extraction against ground truth player state; verified live seat switching without state corruption; all 219 unit and integration tests passing.
 - **Resolution**:
   - Merged `feature/entity-transformer-encoder` (containing `EntityTransformerRepNetwork`, design documents, and tests) into `main` and cleanly removed the temporary worktree directory.
   - Redirected all simulator text output files (`log_<rank>.txt` and `log.txt`) into `./logs/` via `_resolve_log_path()` in `game_round.py` and `pool.py`.
