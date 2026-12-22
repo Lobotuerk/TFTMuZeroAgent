@@ -84,9 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-40: Calibrated Action Budget Optimization (ACTIONS_PER_TURN = 20)
+### TASK-41: Watchdog Timeouts on Subprocess IPC & Inference Deadlocks
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/config.py`, `config.py`, `ui/index.html`
+- **Component**: `training_orchestrator.py`, `main.py`
+- **Resolution**:
+  - Investigated root cause of potential 20-minute hangs during training cycles.
+  - Discovered that `_handle_env_fixed` and `_handle_env` used unbounded `conn.recv()` and unbounded `await agent_manager.get_actions()`. If a subprocess stalled or an inference future was delayed, the orchestrator blocked indefinitely.
+  - Added `proc.is_alive()` heartbeat checks and `asyncio.wait_for(..., timeout=60.0)` on all IPC pipe communication.
+  - Added `timeout=30.0` on `agent_manager.get_actions()`.
+  - Added a 5-minute cycle watchdog in `main.py`'s `local_mode` loop that automatically flushes and refreshes the worker pool if a cycle ever exceeds 5 minutes, guaranteeing the system can never hang indefinitely.
+- **Verification Metric**: Verified watchdog execution; all 219 unit and integration tests passing.
 - **Resolution**:
   - Following the collapse of the MCTS action space into one-shot macro actions (`[5, 1, 0]` Macro Level Up, `[1, 0, 0]` AlphaStar Spatial Auto-Formation, and `[6, 0, 0]` Item Bipartite Auto-Equip), an aggressive roll-down now requires at most ~15–18 total actions (1 level macro, 10 rerolls, 5 buys, 1 auto-form, 1 auto-equip).
   - Decreased `ACTIONS_PER_TURN` from 30 down to 20 across `TFTSet4Gym/tft_set4_gym/config.py`, `config.py`, and `ui/index.html`.
