@@ -84,9 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-44: Training Step Persistence & Replay Numbering Continuity
+### TASK-45: Unified Set 4 Trait Vocabulary & Chosen Trait Identity Encoding
 - **Status**: `completed`
-- **Component**: `main.py`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/observation_builder.py`, `Models/MuZero_torch_model.py`
+- **Resolution**:
+  - Uncovered a legacy observation builder defect that corrupted trait encodings for 42 out of 58 Set 4 champions (e.g. Pyke was encoded as Cultist+Shade instead of Cultist+Assassin; Ahri as Spirit+Shade instead of Spirit+Mage; Diana as Cultist+Shade instead of Moonlight+Assassin).
+  - Replaced the arbitrary 20/10 trait split with a unified, alphabetical 26-trait Set 4 vocabulary (`SET4_TRAIT_LIST`).
+  - Replaced the boolean `slot[121]` (which previously made Chosen Vanguard Garen and Chosen Warlord Garen 100% identical floats) with the exact Chosen trait index (`SET4_TRAIT_INDEX[chosen] + 1`), giving the network full visibility into which trait is doubled.
+  - Encoded the exact Chosen trait ID on shop cards in `shop_chosen` (`float(slot + trait / 100.0)`), allowing MCTS to anticipate synergy doubling before buying.
+  - Expanded `NUM_TRAIT_EMBEDDINGS` to 27 in `RepNetwork` and `EntityTransformerRepNetwork` to embed all 26 Set 4 traits cleanly.
+- **Verification Metric**: Verified 0 mis-encoded champions across all 58 Set 4 champions; verified non-zero float difference between Chosen Vanguard vs Warlord; all 219 unit and integration tests passing.
 - **Resolution**:
   - Found that previously `orch.training_step` reset to 0 on every process restart because `torch.save` only stored the raw PyTorch `state_dict()`. This caused restarted runs to reset their step counter to 0, conflicting with earlier replay numbers (e.g. `tournament_step_25.json`) and restarting TensorBoard curves at step 0.
   - Implemented automatic step detection and persistence:
