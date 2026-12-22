@@ -192,15 +192,25 @@ class MuZeroAgent(BaseAgent):
         return results
 
     def load_weights_from_state_dict(self, weights: Dict[str, Any], strict: bool = False):
-        """Load model weights from a state dict (no-op for remote inference)"""
+        """Load model weights from a state dict (no-op for remote inference) with shape adaptation."""
         if isinstance(self.model, RemoteMuZeroNetwork):
             return
         device = next(self.model.parameters()).device
-        state_dict = {k: torch.as_tensor(v).to(device) for k, v in weights.items()}
-        try:
-            self.model.load_state_dict(state_dict, strict=strict)
-        except Exception:
-            self.model.load_state_dict(state_dict, strict=False)
+        model_dict = self.model.state_dict()
+        adapted_dict = {}
+        for k, v in weights.items():
+            if k in model_dict:
+                v_tensor = torch.as_tensor(v).to(device)
+                if v_tensor.shape == model_dict[k].shape:
+                    adapted_dict[k] = v_tensor
+                elif v_tensor.dim() == model_dict[k].dim() and v_tensor.shape[1:] == model_dict[k].shape[1:]:
+                    # Adapt embedding table expansion (e.g. 20 -> 27 rows): copy existing trained rows
+                    target = model_dict[k].clone()
+                    min_rows = min(v_tensor.shape[0], target.shape[0])
+                    target[:min_rows] = v_tensor[:min_rows]
+                    adapted_dict[k] = target
+
+        self.model.load_state_dict(adapted_dict, strict=False)
 
     def load_weights(self, weights_path: str):
         """Load model weights from a specified path"""
