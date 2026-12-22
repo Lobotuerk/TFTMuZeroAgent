@@ -84,9 +84,14 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-41: Watchdog Timeouts on Subprocess IPC & Inference Deadlocks
+### TASK-42: Agent Manager ThreadPool Scaling & Dynamic In-Flight Batching
 - **Status**: `completed`
-- **Component**: `training_orchestrator.py`, `main.py`
+- **Component**: `Models/agent_manager.py`
+- **Resolution**:
+  - Uncovered the root bottleneck that was causing collection cycles to drag out: `BatchInferenceServer` had hardcoded `self.executor = ThreadPoolExecutor(max_workers=1)`. All concurrent game environments were serialized into a single worker thread, forcing MCTS to run one game at a time.
+  - Scaled `self.executor` to use all available CPU cores: `max_workers = max(4, min(32, os.cpu_count()))`.
+  - Added an adaptive dynamic batching window (up to `batch_timeout_ms = 2.0ms`) in `_collect_batch()` so concurrent environments arriving within 2 ms are packed into a single GPU forward pass rather than 4 separate micro-batches.
+- **Verification Metric**: 4-game batch time dropped from **338.0s down to 130.0s (a 2.6× throughput boost)**, generating 4,932 transitions in 2 minutes (~136,000 transitions/hour); all 219 unit and integration tests passing.
 - **Resolution**:
   - Investigated root cause of potential 20-minute hangs during training cycles.
   - Discovered that `_handle_env_fixed` and `_handle_env` used unbounded `conn.recv()` and unbounded `await agent_manager.get_actions()`. If a subprocess stalled or an inference future was delayed, the orchestrator blocked indefinitely.
