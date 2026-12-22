@@ -160,9 +160,14 @@ class Trainer(object):
             logits_blocks = torch.split(logits_flat, dims, dim=-1)
             target_blocks = torch.split(target_policy[:, tstep], dims, dim=-1)
 
+            # AlphaStar UPGO / Outcome Advantage Weighting:
+            # 1st place (z=1.0) -> weight 1.0; 8th place (z=0.0) -> weight 0.20
+            outcome_weights = 0.2 + 0.8 * torch.clamp(target_value[:, tstep], 0.0, 1.0)
+
             # Block 0: Action Type (Pass, Move, Buy, Sell, Reroll, Level, Item) - always active
             log_probs_type = torch.nn.functional.log_softmax(logits_blocks[0], dim=-1)
-            type_loss = kl_loss_fn(log_probs_type, target_blocks[0])
+            kl_type_per_item = torch.sum(target_blocks[0] * (torch.log(target_blocks[0].clamp(min=1e-10)) - log_probs_type), dim=-1)
+            type_loss = (kl_type_per_item * outcome_weights).mean()
 
             # Huang & Ontañón (2022): Action-Gated Policy Loss Masking
             # Determine target action type per batch element to gate target heads
@@ -173,7 +178,8 @@ class Trainer(object):
             if has_target1.any():
                 log_probs_t1 = torch.nn.functional.log_softmax(logits_blocks[1], dim=-1)
                 t1_loss_per_item = torch.sum(target_blocks[1] * (torch.log(target_blocks[1].clamp(min=1e-10)) - log_probs_t1), dim=-1)
-                t1_loss = (t1_loss_per_item * has_target1.float()).sum() / has_target1.float().sum().clamp(min=1.0)
+                effective_weights = outcome_weights * has_target1.float()
+                t1_loss = (t1_loss_per_item * effective_weights).sum() / has_target1.float().sum().clamp(min=1.0)
             else:
                 t1_loss = torch.tensor(0.0, device=device)
 

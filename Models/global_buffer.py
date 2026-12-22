@@ -114,16 +114,17 @@ class GameplayBuffer:
         result.append(np.array(bootstrap_depth_batch))
         return result
 
-    def sample(self, batch_size):
+    def sample(self, batch_size, consume: bool = True):
         if len(self._buffer) - self._tombstones < batch_size:
             return None
         valid_indices = [i for i in range(len(self._buffer)) if self._buffer[i] is not None]
         indices = random.sample(valid_indices, batch_size)
         samples = [self._buffer[i] for i in indices]
-        for i in indices:
-            self._buffer[i] = None
-        self._tombstones += batch_size
-        self._compact_if_needed()
+        if consume:
+            for i in indices:
+                self._buffer[i] = None
+            self._tombstones += batch_size
+            self._compact_if_needed()
         return self._format_batch(samples)
 
     def clear(self):
