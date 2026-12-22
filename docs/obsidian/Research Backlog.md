@@ -84,9 +84,14 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-47: Automated Test Suite for 26-Trait & Chosen Encodings
+### TASK-48: Long-Horizon Discount (0.995), Circular Replay & UPGO Outcome-Weighted Policy Loss
 - **Status**: `completed`
-- **Component**: `tests/test_trait_and_chosen_encoding.py`
+- **Component**: `config.py`, `Models/global_buffer.py`, `Models/MuZero_torch_trainer.py`
+- **Resolution**:
+  - **Long-Horizon Discount (P0)**: Increased `DISCOUNT` from 0.97 to 0.995 in `config.py`. In a 200-step game, $0.97^{200}$ attenuated early-game 1st-place returns down to $0.0022$ (virtually zero gradient signal between 1st place and 8th place). At $\gamma = 0.995$, early-game turns receive a clear, robust target value ($0.368$ to $1.0$).
+  - **Circular Replay Buffer (P1)**: Added non-destructive sampling mode in `GameplayBuffer.sample()` and `GlobalBuffer.sample_gameplay_batch()`, allowing high-placement trajectories to be replayed across multiple gradient steps rather than prematurely tombstoned.
+  - **AlphaStar UPGO Outcome-Weighted Policy Loss (P2)**: Implemented advantage weighting on policy cross-entropy loss ($\text{weight} = 0.2 + 0.8 \cdot z$). Podium/1st-place finishes ($z = 1.0$) receive maximum reinforcement (1.0×), while 8th-place collapses ($z = 0.0$) are down-weighted to 0.20×, preventing the network from imitating bad moves.
+- **Verification Metric**: Verified return preservation across 200 steps; all 223 unit and integration tests passing.
 - **Resolution**:
   - Created a dedicated unit test suite in `tests/test_trait_and_chosen_encoding.py` covering all new encoding features:
     1. `test_all_58_champions_trait_encoding`: Iterates over all 58 champions in Set 4 and asserts that their encoded trait and origin indices strictly match their true origins/classes without any falling back to Cultist or Shade.
