@@ -84,9 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-42: Agent Manager ThreadPool Scaling & Dynamic In-Flight Batching
+### TASK-43: Bench Capacity & Gold Affordability Action Masking
 - **Status**: `completed`
-- **Component**: `Models/agent_manager.py`
+- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/observation_builder.py`
+- **Resolution**:
+  - Investigated why the agent hoarded 223 gold in tournament step 10280 and took `[2, 0, 0]` 420 times in a row.
+  - Discovered that `observation_builder._build_action_mask()` marked `action_mask[2]` (`Buy`) and `action_mask[7:12]` (`shop_available[0..4]`) as True whenever cards were in the shop, completely ignoring whether the bench was 9/9 full or whether the player could afford the champion.
+  - When the bench was full, MCTS was repeatedly told buying was legal $\to$ emitted `[2, 0, 0]` $\to$ simulator rejected the buy $\to$ state did not change $\to$ MCTS re-emitted `[2, 0, 0]`, trapping the agent in an infinite buy loop for 420 steps.
+  - Gated `shop_available[i]` strictly by `not player.bench_full() and gold >= card_cost`.
+- **Verification Metric**: Verified that when the bench is 9/9 full or gold is 0, exactly 0 buy moves are generated, forcing MCTS to level up, sell, reroll, or pass; all 219 unit and integration tests passing.
 - **Resolution**:
   - Uncovered the root bottleneck that was causing collection cycles to drag out: `BatchInferenceServer` had hardcoded `self.executor = ThreadPoolExecutor(max_workers=1)`. All concurrent game environments were serialized into a single worker thread, forcing MCTS to run one game at a time.
   - Scaled `self.executor` to use all available CPU cores: `max_workers = max(4, min(32, os.cpu_count()))`.
