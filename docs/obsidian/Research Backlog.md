@@ -84,9 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-46: State Dict Embedding Table Adaptation
+### TASK-47: Automated Test Suite for 26-Trait & Chosen Encodings
 - **Status**: `completed`
-- **Component**: `Models/MuZero_torch_agent.py`
+- **Component**: `tests/test_trait_and_chosen_encoding.py`
+- **Resolution**:
+  - Created a dedicated unit test suite in `tests/test_trait_and_chosen_encoding.py` covering all new encoding features:
+    1. `test_all_58_champions_trait_encoding`: Iterates over all 58 champions in Set 4 and asserts that their encoded trait and origin indices strictly match their true origins/classes without any falling back to Cultist or Shade.
+    2. `test_chosen_trait_differentiation_in_observation`: Asserts that `slot[121]` encodes the exact chosen trait index and proves that Chosen Vanguard Garen produces a distinct observation vector from Chosen Warlord Garen.
+    3. `test_shop_chosen_encoding_and_reversibility`: Validates that `shop_chosen` reversibly encodes both slot index and chosen trait code within Gymnasium Box bounds.
+    4. `test_checkpoint_embedding_table_adaptation`: Asserts that `MuZeroAgent.load_weights_from_state_dict()` cleanly slices and adapts legacy 20-row and 10-row embedding tables into the new 27-row tables without throwing `RuntimeError: size mismatch`.
+- **Verification Metric**: All 4 dedicated encoding tests passing in 1.66s; full test suite has 223 / 223 tests passing (100% CI).
 - **Resolution**:
   - Implemented dynamic weight slicing and expansion in `MuZeroAgent.load_weights_from_state_dict()`.
   - When loading checkpoints trained under the old 20-trait and 10-origin tables, the first 20 rows are preserved into the new 27-row embedding tables, allowing historical checkpoints to load cleanly without `RuntimeError: size mismatch`.
