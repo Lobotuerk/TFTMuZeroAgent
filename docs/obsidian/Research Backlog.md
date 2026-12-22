@@ -84,9 +84,13 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-45: Unified Set 4 Trait Vocabulary & Chosen Trait Identity Encoding
+### TASK-46: State Dict Embedding Table Adaptation
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/observation_builder.py`, `Models/MuZero_torch_model.py`
+- **Component**: `Models/MuZero_torch_agent.py`
+- **Resolution**:
+  - Implemented dynamic weight slicing and expansion in `MuZeroAgent.load_weights_from_state_dict()`.
+  - When loading checkpoints trained under the old 20-trait and 10-origin tables, the first 20 rows are preserved into the new 27-row embedding tables, allowing historical checkpoints to load cleanly without `RuntimeError: size mismatch`.
+- **Verification Metric**: Verified seamless loading of `checkpoint/latest_model.pth` (113M parameters) and execution of training step 11,120; all 219 unit and integration tests passing.
 - **Resolution**:
   - Uncovered a legacy observation builder defect that corrupted trait encodings for 42 out of 58 Set 4 champions (e.g. Pyke was encoded as Cultist+Shade instead of Cultist+Assassin; Ahri as Spirit+Shade instead of Spirit+Mage; Diana as Cultist+Shade instead of Moonlight+Assassin).
   - Replaced the arbitrary 20/10 trait split with a unified, alphabetical 26-trait Set 4 vocabulary (`SET4_TRAIT_LIST`).
