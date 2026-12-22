@@ -91,7 +91,8 @@ class BatchInferenceServer:
         self._processing_tasks: Dict[Any, asyncio.Task] = {}
 
         self.agent_instances: Dict[Any, Any] = {}
-        self.executor = ThreadPoolExecutor(max_workers=1)
+        max_workers = max(4, min(32, os.cpu_count() or 4))
+        self.executor = ThreadPoolExecutor(max_workers=max_workers)
 
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self._setup_gpu()
@@ -183,12 +184,23 @@ class BatchInferenceServer:
         except asyncio.CancelledError:
             return requests
 
+        # Adaptive batching window: allow up to batch_timeout_ms for concurrent environments
+        timeout_sec = max(0.001, self.batch_timeout_ms / 1000.0)
+        deadline = first_received + timeout_sec
+
         while len(requests) < self.max_batch_size:
             try:
                 req = queue.get_nowait()
                 requests.append(req)
             except asyncio.QueueEmpty:
-                break
+                remaining = deadline - time.perf_counter()
+                if remaining <= 0:
+                    break
+                try:
+                    req = await asyncio.wait_for(queue.get(), timeout=remaining)
+                    requests.append(req)
+                except (asyncio.TimeoutError, asyncio.CancelledError):
+                    break
 
         if self.metrics_collector and len(requests) > 0:
             wait_time = time.perf_counter() - first_received
