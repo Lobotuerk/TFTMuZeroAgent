@@ -20,6 +20,7 @@ NUM_TRAITS = 20
 TRAIT_EMBED_DIM = 8
 NUM_ORIGINS = 10
 ORIGIN_EMBED_DIM = 8
+NUM_TRAIT_EMBEDDINGS = 27
 
 # Per-slot feature dimensions (post-embedding)
 # champion(32) + items(3*24=72) + traits(8) + origins(8) + star(1) + chosen(1) = 122
@@ -513,11 +514,11 @@ class RepNetwork(torch.nn.Module):
         # Item embeddings: 37 items -> 24-dim
         self.item_embedding = torch.nn.Embedding(NUM_ITEMS, ITEM_EMBED_DIM)
 
-        # Trait embeddings: 20 traits -> 8-dim
-        self.trait_embedding = torch.nn.Embedding(NUM_TRAITS, TRAIT_EMBED_DIM)
+        # Trait embeddings: 27 traits (all 26 Set 4 traits + None) -> 8-dim
+        self.trait_embedding = torch.nn.Embedding(NUM_TRAIT_EMBEDDINGS, TRAIT_EMBED_DIM)
 
-        # Origin embeddings: 10 origins -> 8-dim
-        self.origin_embedding = torch.nn.Embedding(NUM_ORIGINS, ORIGIN_EMBED_DIM)
+        # Origin embeddings: 27 traits -> 8-dim
+        self.origin_embedding = torch.nn.Embedding(NUM_TRAIT_EMBEDDINGS, ORIGIN_EMBED_DIM)
 
         # Initialize embeddings with small random values
         torch.nn.init.xavier_uniform_(self.champion_embedding.weight)
@@ -565,21 +566,19 @@ class RepNetwork(torch.nn.Module):
 
     def _extract_trait_id(self, slot_vector: torch.Tensor, trait_idx: int) -> torch.Tensor:
         """Extract trait ID from slot vector for a batch."""
-        # trait 0 at index 104, trait_idx == 1 is not used under 122-dim layout
         if trait_idx == 0:
             val = slot_vector[:, 104]
         else:
             val = torch.zeros_like(slot_vector[:, 104])
-        return torch.clamp(torch.round(val).long(), 0, NUM_TRAITS - 1)
+        return torch.clamp(torch.round(val).long(), 0, NUM_TRAIT_EMBEDDINGS - 1)
 
     def _extract_origin_id(self, slot_vector: torch.Tensor, origin_idx: int) -> torch.Tensor:
         """Extract origin ID from slot vector for a batch."""
-        # origin 0 at index 112, origin_idx == 1 is not used under 122-dim layout
         if origin_idx == 0:
             val = slot_vector[:, 112]
         else:
             val = torch.zeros_like(slot_vector[:, 112])
-        return torch.clamp(torch.round(val).long(), 0, NUM_ORIGINS - 1)
+        return torch.clamp(torch.round(val).long(), 0, NUM_TRAIT_EMBEDDINGS - 1)
 
     def _encode_slot(self, slot_vector: torch.Tensor) -> torch.Tensor:
         """Apply embedding lookups for a single board/bench slot across a batch."""
@@ -736,8 +735,8 @@ class EntityTransformerRepNetwork(torch.nn.Module):
         # 1. Embedding tables
         self.champion_embedding = torch.nn.Embedding(NUM_CHAMPIONS, CHAMPION_EMBED_DIM)
         self.item_embedding = torch.nn.Embedding(NUM_ITEMS, ITEM_EMBED_DIM)
-        self.trait_embedding = torch.nn.Embedding(NUM_TRAITS, TRAIT_EMBED_DIM)
-        self.origin_embedding = torch.nn.Embedding(NUM_ORIGINS, ORIGIN_EMBED_DIM)
+        self.trait_embedding = torch.nn.Embedding(NUM_TRAIT_EMBEDDINGS, TRAIT_EMBED_DIM)
+        self.origin_embedding = torch.nn.Embedding(NUM_TRAIT_EMBEDDINGS, ORIGIN_EMBED_DIM)
 
         torch.nn.init.xavier_uniform_(self.champion_embedding.weight)
         torch.nn.init.xavier_uniform_(self.item_embedding.weight)
@@ -781,11 +780,11 @@ class EntityTransformerRepNetwork(torch.nn.Module):
 
     def _extract_trait_id(self, slot_vector: torch.Tensor, trait_idx: int) -> torch.Tensor:
         val = slot_vector[:, 104] if trait_idx == 0 else torch.zeros_like(slot_vector[:, 104])
-        return torch.clamp(torch.round(val).long(), 0, NUM_TRAITS - 1)
+        return torch.clamp(torch.round(val).long(), 0, NUM_TRAIT_EMBEDDINGS - 1)
 
     def _extract_origin_id(self, slot_vector: torch.Tensor, origin_idx: int) -> torch.Tensor:
         val = slot_vector[:, 112] if origin_idx == 0 else torch.zeros_like(slot_vector[:, 112])
-        return torch.clamp(torch.round(val).long(), 0, NUM_ORIGINS - 1)
+        return torch.clamp(torch.round(val).long(), 0, NUM_TRAIT_EMBEDDINGS - 1)
 
     def _encode_slot(self, slot_vector: torch.Tensor) -> torch.Tensor:
         active_mask = (slot_vector.abs().sum(dim=1, keepdim=True) >= 1e-6).float()
