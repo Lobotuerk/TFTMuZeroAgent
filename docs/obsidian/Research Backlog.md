@@ -84,9 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
-### TASK-43: Bench Capacity & Gold Affordability Action Masking
+### TASK-44: Training Step Persistence & Replay Numbering Continuity
 - **Status**: `completed`
-- **Component**: `TFTSet4Gym/TFTSet4Gym/tft_set4_gym/observation_builder.py`
+- **Component**: `main.py`
+- **Resolution**:
+  - Found that previously `orch.training_step` reset to 0 on every process restart because `torch.save` only stored the raw PyTorch `state_dict()`. This caused restarted runs to reset their step counter to 0, conflicting with earlier replay numbers (e.g. `tournament_step_25.json`) and restarting TensorBoard curves at step 0.
+  - Implemented automatic step detection and persistence:
+    - On startup, `main.py` checks `./checkpoint/training_metadata.json` or scans existing replays and milestones to auto-detect the highest historical step (e.g. step 11,040).
+    - `_save_latest()` atomically writes `training_step`, `games_completed`, and timestamp to `./checkpoint/training_metadata.json` alongside `latest_model.pth`.
+    - Resuming now seamlessly continues the exact numbering sequence: replays, checkpoints, and TensorBoard curves proceed from step 11,080 onward without overwriting prior files.
+- **Verification Metric**: Verified auto-resume at step 11,040, training 40 steps, and syncing step 11,080 to `training_metadata.json`; all 219 unit and integration tests passing.
 - **Resolution**:
   - Investigated why the agent hoarded 223 gold in tournament step 10280 and took `[2, 0, 0]` 420 times in a row.
   - Discovered that `observation_builder._build_action_mask()` marked `action_mask[2]` (`Buy`) and `action_mask[7:12]` (`shop_available[0..4]`) as True whenever cards were in the shop, completely ignoring whether the bench was 9/9 full or whether the player could afford the champion.
