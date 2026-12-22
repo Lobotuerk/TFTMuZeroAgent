@@ -501,13 +501,18 @@ class _MultiProcessEnvManager:
 
         while self.should_continue:
             try:
+                proc = self._processes.get(env_id, (None, None))[0]
+                if proc is not None and not proc.is_alive():
+                    print(f"[MPEnv {env_id}] Worker process died unexpectedly.")
+                    break
+
                 if not conn.poll():
                     if not self.should_continue:
                         break
-                    msg = await asyncio.to_thread(conn.recv)
+                    msg = await asyncio.wait_for(asyncio.to_thread(conn.recv), timeout=60.0)
                 else:
                     msg = conn.recv()
-            except (EOFError, BrokenPipeError, OSError):
+            except (asyncio.TimeoutError, EOFError, BrokenPipeError, OSError):
                 break
 
             if not self.should_continue:
@@ -521,9 +526,12 @@ class _MultiProcessEnvManager:
                 _, observations, rewards, terminated = msg
                 try:
                     t0 = time.perf_counter()
-                    actions = await agent_manager.get_actions(
-                        observations, rewards, terminated,
-                        game_id=f"env_{env_id}",
+                    actions = await asyncio.wait_for(
+                        agent_manager.get_actions(
+                            observations, rewards, terminated,
+                            game_id=f"env_{env_id}",
+                        ),
+                        timeout=30.0
                     )
                     if self.metrics_collector:
                         self.metrics_collector.record("mp_inference_wait", time.perf_counter() - t0)
@@ -592,19 +600,27 @@ class _MultiProcessEnvManager:
 
         while games_done < num_games:
             try:
+                proc = self._processes.get(env_id, (None, None))[0]
+                if proc is not None and not proc.is_alive():
+                    print(f"[MPEnv {env_id}] Worker process died unexpectedly.")
+                    break
+
                 if not conn.poll():
-                    msg = await asyncio.to_thread(conn.recv)
+                    msg = await asyncio.wait_for(asyncio.to_thread(conn.recv), timeout=60.0)
                 else:
                     msg = conn.recv()
-            except (EOFError, BrokenPipeError, OSError):
+            except (asyncio.TimeoutError, EOFError, BrokenPipeError, OSError):
                 break
 
             if msg[0] == 'infer':
                 _, observations, rewards, terminated = msg
                 try:
-                    actions = await agent_manager.get_actions(
-                        observations, rewards, terminated,
-                        game_id=f"eval_env_{env_id}_{games_done}",
+                    actions = await asyncio.wait_for(
+                        agent_manager.get_actions(
+                            observations, rewards, terminated,
+                            game_id=f"eval_env_{env_id}_{games_done}",
+                        ),
+                        timeout=30.0
                     )
                     conn.send(('actions', actions))
                 except Exception:

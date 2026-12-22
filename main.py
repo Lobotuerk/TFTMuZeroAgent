@@ -594,9 +594,18 @@ async def local_mode(args):
                 print(f"\n[Local] Reached target duration of {duration}s. Wrapping up...")
                 break
 
-            cycle_games = num_workers
-            results = await orch.env_manager.run_fixed_games(orch.agent_manager, cycle_games)
-            games_completed += len(results)
+            try:
+                cycle_games = num_workers
+                results = await asyncio.wait_for(
+                    orch.env_manager.run_fixed_games(orch.agent_manager, cycle_games),
+                    timeout=300.0
+                )
+                games_completed += len(results)
+            except asyncio.TimeoutError:
+                print("\n[Local] Watchdog: Collection cycle exceeded 5 minutes. Refreshing worker pool...", flush=True)
+                orch.env_manager.stop()
+                orch.env_manager = orch._create_env_manager(num_workers)
+                continue
 
             for t in orch.agent_manager.last_action_times.values():
                 if t > 0:
