@@ -474,6 +474,7 @@ async def local_mode(args):
     """Direct high-performance GPU training mode (zero IPC / socket serialization overhead)."""
     import datetime
     import os
+    import json
     import torch
     import numpy as np
     from torch.utils.tensorboard import SummaryWriter
@@ -519,6 +520,31 @@ async def local_mode(args):
             torch.load("./checkpoint/model_1hour_trained.pth", map_location="cuda" if torch.cuda.is_available() else "cpu")
         )
         print("[Local] Resumed weights from ./checkpoint/model_1hour_trained.pth")
+
+    # Restore training step counter from metadata or historical checkpoints/replays
+    meta_file = "./checkpoint/training_metadata.json"
+    detected_step = 0
+    if os.path.isfile(meta_file):
+        try:
+            with open(meta_file, "r") as f:
+                saved_meta = json.load(f)
+            detected_step = saved_meta.get("training_step", 0)
+            games_completed = saved_meta.get("games_completed", 0)
+        except Exception:
+            pass
+
+    if detected_step == 0 and getattr(args, "starting_episode", 0) == 0:
+        import re, glob
+        for f in glob.glob("./replays/tournament_step_*.json") + glob.glob("./checkpoint/league/champ_step_*.pth") + glob.glob("./checkpoint/current_*"):
+            m = re.search(r'(?:step_|current_)(\d+)', f)
+            if m:
+                detected_step = max(detected_step, int(m.group(1)))
+
+    if getattr(args, "starting_episode", 0) > 0:
+        orch.training_step = args.starting_episode
+    elif detected_step > 0:
+        orch.training_step = detected_step
+        print(f"[Local] Auto-resumed training step counter at step {orch.training_step:,}")
 
     # Initialize League Checkpoint Pool for Prioritized Fictitious Self-Play (PFSP)
     os.makedirs("./checkpoint/league", exist_ok=True)
@@ -585,6 +611,19 @@ async def local_mode(args):
     last_report_time = start_time
     last_eval_time = start_time
 
+    def _save_latest():
+        torch.save(orch.current_model.model.state_dict(), "./checkpoint/latest_model.pth")
+        try:
+            meta = {
+                "training_step": orch.training_step,
+                "games_completed": games_completed,
+                "timestamp": datetime.datetime.now().isoformat(),
+            }
+            with open("./checkpoint/training_metadata.json", "w") as f:
+                json.dump(meta, f, indent=2)
+        except Exception:
+            pass
+
     print(f"[Local] Starting collection & training loop (rapid cycles for instant streaming)...", flush=True)
 
     try:
@@ -631,7 +670,7 @@ async def local_mode(args):
                 loss_history.append(loss_val)
 
                 if orch.training_step % cfg.sync_steps == 0:
-                    torch.save(orch.current_model.model.state_dict(), "./checkpoint/latest_model.pth")
+                    _save_latest()
 
                 if orch.training_step % 1000 == 0:
                     orch.save_current_checkpoint(max_keep=5)
@@ -709,8 +748,8 @@ async def local_mode(args):
     except KeyboardInterrupt:
         print("\n[Local] Training interrupted by user.")
     finally:
-        torch.save(orch.current_model.model.state_dict(), "./checkpoint/latest_model.pth")
-        print("[Local] Synced final weights to ./checkpoint/latest_model.pth")
+        _save_latest()
+        print(f"[Local] Synced final weights & metadata (step {orch.training_step:,}) to ./checkpoint/latest_model.pth")
         orch.agent_manager.shutdown()
         orch.env_manager.stop()
         orch.summary_writer.close()
