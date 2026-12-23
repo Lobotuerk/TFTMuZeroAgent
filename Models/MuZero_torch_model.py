@@ -468,7 +468,7 @@ class PredNetwork(torch.nn.Module):
             x = self.res_lns[i](self.res_layers[i](x))
             x = self.relu(x) + residual
 
-        value = self.value_head(x)
+        value = torch.sigmoid(self.value_head(x))
 
         # 1. Action type prediction
         type_logits = self.type_head(x)

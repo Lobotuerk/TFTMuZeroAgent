@@ -110,32 +110,38 @@ class Trainer(object):
         # Convert target_reward to tensor on correct device
         target_reward = torch.as_tensor(target_reward, dtype=torch.float32, device=device)
 
-        # Compute n-step bootstrap targets via backward accumulation
-        # Flatten target_obs for batched inference
-        non_none_obs = next((t for t in target_obs if t is not None), None)
-        if non_none_obs is not None:
-            stacked = np.stack([
-                np.asarray(t, dtype=np.float32) if t is not None else np.asarray(non_none_obs, dtype=np.float32)
-                for t in target_obs
-            ])
-            with torch.no_grad():
-                target_output = agent.initial_inference(stacked)
-                v_t_plus_n = target_output["value"]
+        # Terminal AlphaZero / AlphaStar formulation:
+        # In games with terminal-only evaluation (intermediate rewards r_t = 0),
+        # the true episodic return z in [0.0, 1.0] from the replay buffer represents the ground-truth
+        # placement probability (1.0 = 1st place, 0.0 = 8th place).
+        # We blend the Monte Carlo return z with the bootstrapped return via TD(lambda).
+        # Default TD_LAMBDA = 1.0 (pure Monte Carlo AlphaZero formulation) prevents self-referential
+        # bootstrap collapse onto an ungrounded network fixed point.
+        td_lambda = float(getattr(config, 'TD_LAMBDA', 1.0))
+        if td_lambda < 1.0:
+            non_none_obs = next((t for t in target_obs if t is not None), None)
+            if non_none_obs is not None:
+                stacked = np.stack([
+                    np.asarray(t, dtype=np.float32) if t is not None else np.asarray(non_none_obs, dtype=np.float32)
+                    for t in target_obs
+                ])
+                with torch.no_grad():
+                    target_output = agent.initial_inference(stacked)
+                    v_t_plus_n = target_output["value"]
 
-            discount = torch.tensor(config.DISCOUNT, device=device)
-            num_steps = target_value.shape[1]
-            new_target_value = torch.zeros_like(target_value)
+                discount = torch.tensor(config.DISCOUNT, device=device)
+                num_steps = target_value.shape[1]
+                new_target_value = torch.zeros_like(target_value)
 
-            # Backward accumulation through unroll steps
-            current_z = (discount ** bootstrap_depth) * v_t_plus_n.squeeze(-1)
-            for t in reversed(range(num_steps)):
-                current_z = target_reward[:, t] + discount * current_z
-                new_target_value[:, t] = current_z
+                # Backward accumulation through unroll steps
+                current_z = (discount ** bootstrap_depth) * v_t_plus_n.squeeze(-1)
+                for t in reversed(range(num_steps)):
+                    current_z = target_reward[:, t] + discount * current_z
+                    new_target_value[:, t] = current_z
 
-            # Only replace target_value for samples where target_obs was present;
-            # for terminal transitions (where target_obs is None), preserve the exact Monte Carlo return!
-            has_target = torch.tensor([t is not None for t in target_obs], device=device).unsqueeze(1)
-            target_value = torch.where(has_target, new_target_value, target_value)
+                has_target = torch.tensor([t is not None for t in target_obs], device=device).unsqueeze(1)
+                blended = td_lambda * target_value + (1.0 - td_lambda) * new_target_value
+                target_value = torch.where(has_target, blended, target_value)
 
         # Precompute split indices from ACTION_DIM
         dims = list(config.ACTION_DIM)
@@ -145,8 +151,8 @@ class Trainer(object):
         value_loss = torch.zeros(batch_size, device=device)
         policy_loss = torch.tensor(0.0, device=device)
 
-        # Define loss functions: SmoothL1Loss (Huber) bounds gradients and stabilizes training
-        value_loss_fn = torch.nn.SmoothL1Loss(reduction='none', beta=1.0)
+        # Define loss functions: MSELoss for bounded [0, 1] probability prediction
+        value_loss_fn = torch.nn.MSELoss(reduction='none')
         kl_loss_fn = torch.nn.KLDivLoss(reduction='batchmean')
         for tstep, prediction in enumerate(predictions):
             value = prediction.value
@@ -252,7 +258,8 @@ class Trainer(object):
         entropy_weight = getattr(config, 'ENTROPY_WEIGHT', 0.01)
         entropy_loss = -entropy_weight * mean_entropy
 
-        mean_loss = value_loss.mean() + policy_loss.mean() + entropy_loss
+        value_weight = float(getattr(config, 'VALUE_LOSS_WEIGHT', 2.0))
+        mean_loss = value_weight * value_loss.mean() + policy_loss.mean() + entropy_loss
         if len(combats) > 0 and combat_board_loss is not None:
             mean_loss += combat_board_loss.mean()
         mean_loss.register_hook(lambda grad: grad * (1 / config.UNROLL_STEPS))
