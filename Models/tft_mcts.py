@@ -221,15 +221,19 @@ class TFTState(MCTS_StateBase):
         self._occupied_slots = None
         self._items_on_bench = None
         self._shop_occupied = None
+        self._bench_full = False
+        self._gold = 0.0
         if self.is_raw_observation and self.observation is not None:
             raw_t = self.observation.get('tensor') if isinstance(self.observation, dict) else self.observation
-            if isinstance(raw_t, np.ndarray) and raw_t.size >= 4914:
+            if isinstance(raw_t, np.ndarray) and raw_t.size >= 4952:
                 flat = raw_t.flatten()
                 board_occ = np.any(flat[:3416].reshape(28, 122) != 0, axis=1)
                 bench_occ = np.any(flat[3416:4514].reshape(9, 122) != 0, axis=1)
                 self._occupied_slots = np.concatenate([board_occ, bench_occ])
                 self._items_on_bench = np.any(flat[4514:4754].reshape(10, 24) != 0, axis=1)
                 self._shop_occupied = np.any(flat[4754:4914].reshape(5, 32) != 0, axis=1)
+                self._bench_full = bool(np.all(bench_occ))
+                self._gold = float(flat[4946])
         
         if self.observation is not None:
             self._initialize_state(self.observation, is_raw_observation, precomputed)
@@ -345,37 +349,62 @@ class TFTState(MCTS_StateBase):
         t2s = moves_arr[:, 2]
 
         type_valid = type_mask[types]
+        is_pass = (types == 0)
         is_move = (types == 1)
         is_buy = (types == 2)
         is_sell = (types == 3)
+        is_reroll = (types == 4)
+        is_level = (types == 5)
         is_item = (types == 6)
-        other = ~is_move & ~is_buy & ~is_sell & ~is_item
 
         has_units = self._occupied_slots is not None and np.any(self._occupied_slots)
+
+        # 1. Buy validation: slot must be occupied in shop, bench must not be full, gold >= 1
         shop_mask_full = np.zeros(dims[1], dtype=bool)
         if self._shop_occupied is not None:
-            shop_mask_full[:len(self._shop_occupied)] = self._shop_occupied
+            can_buy = (not self._bench_full) and (self._gold >= 1.0)
+            if can_buy:
+                shop_mask_full[:len(self._shop_occupied)] = self._shop_occupied
         else:
             shop_mask_full[:5] = t1_mask[:5]
         buy_valid = is_buy & shop_mask_full[t1s]
 
-        if has_units:
+        # 2. Sell validation: slot must contain a unit
+        if self._occupied_slots is not None:
             occ_mask = self._occupied_slots[t1s]
-            valid = type_valid & (
-                is_move |
-                is_item |
-                (is_sell & occ_mask) |
-                buy_valid |
-                other
-            )
+            sell_valid = is_sell & occ_mask
         else:
-            valid = type_valid & (
-                is_move |
-                is_item |
-                (is_sell & t1_mask[t1s]) |
-                buy_valid |
-                other
-            )
+            sell_valid = is_sell & t1_mask[t1s]
+
+        # 3. Level validation:
+        # [5, 0, 0] (buy 4xp): needs gold >= 4
+        # [5, 1, 0] (macro next level): needs gold >= 4
+        # [5, 2, 0] (macro above 50g): needs gold >= 54
+        level_mode_valid = np.ones(len(moves_arr), dtype=bool)
+        is_level_above_50 = is_level & (t1s == 2)
+        if self.is_raw_observation:
+            level_mode_valid[is_level_above_50] = (self._gold >= 54.0)
+        level_valid = is_level & level_mode_valid
+
+        # 4. Move validation: governed by type_valid (action_mask[1])
+        move_valid = is_move
+
+        # 5. Item validation: governed by type_valid (action_mask[6])
+        item_valid = is_item
+
+        # 6. Pass and Reroll: governed by type_valid
+        pass_valid = is_pass
+        reroll_valid = is_reroll
+
+        valid = type_valid & (
+            pass_valid |
+            move_valid |
+            buy_valid |
+            sell_valid |
+            reroll_valid |
+            level_valid |
+            item_valid
+        )
 
         valid_indices = np.flatnonzero(valid)
         if len(valid_indices) == 0:
