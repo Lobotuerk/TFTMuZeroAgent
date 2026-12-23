@@ -84,6 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-52: Free-Threading Inplace Activation Fix & Atomic Checkpoint Resilience
+- **Status**: `completed`
+- **Component**: `Models/MuZero_torch_model.py`, `Models/MCTS_torch.py`, `main.py`
+- **Root Cause & Resolution**:
+  - **Inplace Activation Segfault**: Under Python 3.13 free-threading (`PYTHON_GIL=0`), multiple inference threads were executing `LeakyReLU(inplace=True)` on the shared model concurrently. In-place memory mutations across un-GIL'd threads caused ATen memory race conditions leading to segfaults. Set `inplace=False` across all model definitions.
+  - **2D Observation Squeeze**: `MCTS_torch.py` passed un-squeezed 2D observation arrays `(1, 28892)` into `TFTState`, causing shape incompatibilities during C++ tree unrolling. Added squeeze normalization.
+  - **Atomic Checkpoint Saving**: Replaced direct `torch.save` to `latest_model.pth` with atomic write to `.tmp` followed by `os.replace()`, eliminating truncated file corruption when interrupted. Added automatic fallback to `current_*` milestone checkpoints on startup.
+- **Verification Metric**: Verified multi-threaded batch inference without segfaults; verified live training cycles with atomic checkpointing; all 233 tests passing.
+
 ### TASK-51: Fix Simulator Crash on Champion Sale (Azir Sandguards AttributeError)
 - **Status**: `completed`
 - **Component**: `TFTSet4Gym/tft_set4_gym/player.py`
