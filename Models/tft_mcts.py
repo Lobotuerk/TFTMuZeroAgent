@@ -233,8 +233,11 @@ class TFTState(MCTS_StateBase):
         self._shop_available = None
         self._bench_full = False
         self._gold = 0.0
+        self._health = 100.0
         if self.is_raw_observation and self.observation is not None:
             raw_t = self.observation.get('tensor') if isinstance(self.observation, dict) else self.observation
+            if isinstance(raw_t, dict) and self.current_player in raw_t:
+                raw_t = raw_t[self.current_player].get('tensor', raw_t[self.current_player])
             if isinstance(raw_t, np.ndarray) and raw_t.size >= 4952:
                 flat = raw_t.flatten()
                 board_occ = np.any(flat[:3416].reshape(28, 122) != 0, axis=1)
@@ -243,6 +246,7 @@ class TFTState(MCTS_StateBase):
                 self._items_on_bench = np.any(flat[4514:4754].reshape(10, 24) != 0, axis=1)
                 self._shop_occupied = np.any(flat[4754:4914].reshape(5, 32) != 0, axis=1)
                 self._bench_full = bool(np.all(bench_occ))
+                self._health = float(flat[4945])
                 self._gold = float(flat[4946])
 
                 # Exact per-slot shop affordability (card present, bench has room, gold >= cost)
@@ -268,8 +272,13 @@ class TFTState(MCTS_StateBase):
 
     @property
     def health(self):
+        if hasattr(self, '_health') and self._health is not None:
+            return self._health
         if self.observation is not None:
-            val = extract_field_from_observation(self.observation, 'health')
+            obs = self.observation.get(self.current_player, self.observation) if isinstance(self.observation, dict) else self.observation
+            if isinstance(obs, dict) and 'tensor' in obs:
+                obs = obs['tensor']
+            val = extract_field_from_observation(obs, 'health')
             if val is not None:
                 if isinstance(val, (np.ndarray, list)):
                     if hasattr(val, 'size'): # numpy

@@ -347,7 +347,7 @@ class PredNetwork(torch.nn.Module):
     def __init__(self, input_size, layer_sizes, output_size, encoding_size) -> torch.nn.Module:
         super().__init__()
 
-        self.relu = torch.nn.LeakyReLU(inplace=True)
+        self.relu = torch.nn.LeakyReLU(inplace=False)
         self.sigmoid = torch.nn.Sigmoid()
 
         hidden = input_size
@@ -505,7 +505,7 @@ class RepNetwork(torch.nn.Module):
         super().__init__()
         hidden = output_size
 
-        self.relu = torch.nn.LeakyReLU(inplace=True)
+        self.relu = torch.nn.LeakyReLU(inplace=False)
 
         # TFT-182: Learnable embedding tables
         # Champion embeddings: 58 champions -> 32-dim
@@ -730,7 +730,7 @@ class EntityTransformerRepNetwork(torch.nn.Module):
         self.d_model = d_model
         self.nhead = nhead
         self.hidden = hidden
-        self.relu = torch.nn.LeakyReLU(inplace=True)
+        self.relu = torch.nn.LeakyReLU(inplace=False)
 
         # 1. Embedding tables
         self.champion_embedding = torch.nn.Embedding(NUM_CHAMPIONS, CHAMPION_EMBED_DIM)
@@ -879,7 +879,7 @@ class EntityTransformerRepNetwork(torch.nn.Module):
 class DynNetwork(torch.nn.Module):
     def __init__(self, input_size, layer_sizes, output_size, encoding_size) -> torch.nn.Module:
         super().__init__()
-        self.relu = torch.nn.LeakyReLU(inplace=True)
+        self.relu = torch.nn.LeakyReLU(inplace=False)
         layer_sizes = layer_sizes if layer_sizes else [input_size] * 6
         layer_sizes = list(layer_sizes)
         hidden = config.HIDDEN_STATE_SIZE
@@ -956,7 +956,7 @@ class ResLayer(torch.nn.Module):
         self.bn1 = torch.nn.BatchNorm1d(256)
         self.conv2 = torch.nn.Conv1d(256, 256, kernel_size=3, stride=1, padding=1, bias=False)
         self.bn2 = torch.nn.BatchNorm1d(256)
-        self.relu = torch.nn.LeakyReLU(inplace=True)
+        self.relu = torch.nn.LeakyReLU(inplace=False)
 
     def forward(self, x):
         input = x

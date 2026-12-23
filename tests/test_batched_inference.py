@@ -20,6 +20,15 @@ class MockNetwork(torch.nn.Module):
         self.hidden_size = hidden_size
         self.fc = torch.nn.Linear(hidden_size, hidden_size)
 
+    def initial_inference(self, observation):
+        batch = observation.size(0)
+        h = torch.randn(batch, self.hidden_size)
+        return {
+            "hidden_state": h,
+            "policy_logits": torch.randn(batch, config.ACTION_CONCAT_SIZE),
+            "value": torch.randn(batch, 1),
+        }
+
     def recurrent_inference(self, hidden_state, action):
         batch = hidden_state.size(0)
         h = self.fc(hidden_state)

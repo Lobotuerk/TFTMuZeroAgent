@@ -163,7 +163,10 @@ class EnhancedMCTS:
             
         # Create TFT state with batch queue for batched GPU inference
         # Add Dirichlet exploration noise at the root during training
-        tft_state = TFTState(np.array(list(state.obs_queue)), mask, self.network,
+        obs_input = np.array(list(state.obs_queue))
+        if obs_input.ndim > 1:
+            obs_input = obs_input.squeeze(0) if obs_input.shape[0] == 1 else obs_input[-1]
+        tft_state = TFTState(obs_input, mask, self.network,
                             precomputed=precomputed, batch_queue=batch_queue,
                             add_root_noise=self.training)
 
