@@ -84,6 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-50: Empty Shop Slot Masking, Macro Action Priors & League Promotion Threshold
+- **Status**: `completed`
+- **Component**: `Models/tft_mcts.py`, `main.py`
+- **Root Cause & Resolution**:
+  - **Empty Shop Slot Buy Loop**: When inspecting tournament replays, the agent was choosing `[2, 0, 0]` (Buy slot 0) over 170 times per game, spending all 20 actions per turn buying empty slot 0 because `t1_mask[0]` was corrupted by `board_occupied[0]`. Added ground-truth shop occupancy extraction (`flat[4754:4914].reshape(5, 32) != 0`) in `TFTState` so empty shop slots are immediately masked out.
+  - **Macro Move & Item Prior Attenuation**: In `_compute_priors`, macro positioning (`[1, 0, 0]`) and item equipping (`[6, 0, 0]`) had dummy zeros for targets, but were multiplying $P(\text{Type}) \cdot P(T_1 = 0) \cdot P(T_2 = 0) \approx 0.02 \times 0.02 = 0.0004$, causing MCTS to never explore moving or equipping items. Updated prior to $\text{scores}[i] = p\_type$.
+  - **League Promotion Threshold**: Updated tournament podium threshold in `main.py` from $\le 3.5$ to $\le 3.75$ to preserve top-half milestone models into `./checkpoint/league/`.
+- **Verification Metric**: Verified empty shop slot masking in unit tests; verified macro moves and items available in legal move generation; all 223 tests passing.
+
 ### TASK-49: Value Network Learning Failure Diagnosis & Resolution
 - **Status**: `completed`
 - **Component**: `Models/MuZero_torch_trainer.py`, `Models/MuZero_torch_model.py`, `config.py`
