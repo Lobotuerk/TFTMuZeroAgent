@@ -84,6 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-51: Fix Simulator Crash on Champion Sale (Azir Sandguards AttributeError)
+- **Status**: `completed`
+- **Component**: `TFTSet4Gym/tft_set4_gym/player.py`
+- **Root Cause & Resolution**:
+  - Once empty shop slots were properly masked, agents began actively selling board units to manage bench space and economy.
+  - When selling a unit, `player.py:1379` attempted `self.board[x][y].sandguard_overlord_coordinates`, raising `AttributeError: 'champion' object has no attribute 'sandguard_overlord_coordinates'` if Azir was not in overlord mode, crashing the simulator subprocess and terminating matches prematurely.
+  - Resolved with safe attribute access: `coords = getattr(curr_champ, 'sandguard_overlord_coordinates', None)`.
+- **Verification Metric**: Verified a full 8-agent match executes from round 1-1 to terminal completion in 117.1s with all 8 placements properly assigned; all 233 tests passing.
+
 ### TASK-50: Empty Shop Slot Masking, Macro Action Priors & League Promotion Threshold
 - **Status**: `completed`
 - **Component**: `Models/tft_mcts.py`, `main.py`
