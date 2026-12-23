@@ -177,7 +177,7 @@ All features are covered by a fast, deterministic test suite (enforcing a 15-sec
 ```bash
 ./run_tft.sh python -m pytest tests/ -q
 ```
-**Current Test Coverage**: **232 / 232 Unit and Integration Tests Passing (100%)**.
+**Current Test Coverage**: **233 / 233 Unit and Integration Tests Passing (100%)**.
 
 ---
 
