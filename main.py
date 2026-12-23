@@ -633,7 +633,15 @@ async def local_mode(args):
         except Exception:
             pass
 
-    print(f"[Local] Starting collection & training loop (rapid cycles for instant streaming)...", flush=True)
+    print(f"[Local] Starting continuous streaming collection & training loop...", flush=True)
+
+    async def _on_game_done(result):
+        nonlocal games_completed
+        games_completed += 1
+
+    collector_task = asyncio.create_task(
+        orch.env_manager.run_continuously(orch.agent_manager, on_game_done=_on_game_done)
+    )
 
     try:
         orch.training_active = True
@@ -642,23 +650,11 @@ async def local_mode(args):
                 print(f"\n[Local] Reached target duration of {duration}s. Wrapping up...")
                 break
 
-            try:
-                cycle_games = num_workers
-                results = await asyncio.wait_for(
-                    orch.env_manager.run_fixed_games(orch.agent_manager, cycle_games),
-                    timeout=300.0
-                )
-                games_completed += len(results)
-            except asyncio.TimeoutError:
-                print("\n[Local] Watchdog: Collection cycle exceeded 5 minutes. Refreshing worker pool...", flush=True)
-                orch.env_manager.stop()
-                orch.env_manager = orch._create_env_manager(num_workers)
-                continue
-
             for t in orch.agent_manager.last_action_times.values():
                 if t > 0:
                     action_latencies.append(t)
 
+            trained_any = False
             train_steps_this_cycle = 0
             max_drain = num_workers * 10
             while orch.global_buffer.available_gameplay_batch() and train_steps_this_cycle < max_drain:
@@ -675,6 +671,7 @@ async def local_mode(args):
                 )
                 orch.training_step += 1
                 train_steps_this_cycle += 1
+                trained_any = True
                 loss_val = loss.item() if hasattr(loss, 'item') else float(loss)
                 loss_history.append(loss_val)
 
@@ -686,7 +683,7 @@ async def local_mode(args):
                     print(f"[Local] Saved milestone checkpoint step {orch.training_step}")
 
             now = time.time()
-            if now - last_report_time >= 30:
+            if now - last_report_time >= 15:
                 elapsed = now - start_time
                 recent_loss = float(np.mean(loss_history[-20:])) if loss_history else 0.0
                 buf_size = orch.global_buffer.get_gameplay_buffer_size()
@@ -694,6 +691,9 @@ async def local_mode(args):
                 g_rate = games_completed / (elapsed / 60) if elapsed > 0 else 0.0
                 print(f"[{time.strftime('%H:%M:%S')}] Elapsed: {elapsed/60:.1f}m | Games: {games_completed} ({g_rate:.1f} g/m) | Steps: {orch.training_step} | Loss: {recent_loss:.2f} | Act: {avg_act_ms:.1f}ms | Buffer: {buf_size}", flush=True)
                 last_report_time = now
+
+            if not trained_any:
+                await asyncio.sleep(0.1)
 
             if eval_interval > 0 and now - last_eval_time >= eval_interval:
                 last_eval_time = now
@@ -757,6 +757,11 @@ async def local_mode(args):
     except KeyboardInterrupt:
         print("\n[Local] Training interrupted by user.")
     finally:
+        collector_task.cancel()
+        try:
+            await collector_task
+        except asyncio.CancelledError:
+            pass
         _save_latest()
         print(f"[Local] Synced final weights & metadata (step {orch.training_step:,}) to ./checkpoint/latest_model.pth")
         orch.agent_manager.shutdown()
