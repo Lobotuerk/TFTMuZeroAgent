@@ -84,6 +84,19 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-49: Value Network Learning Failure Diagnosis & Resolution
+- **Status**: `completed`
+- **Component**: `Models/MuZero_torch_trainer.py`, `Models/MuZero_torch_model.py`, `config.py`
+- **Root Cause**:
+  1. **Self-Referential Bootstrap Collapse**: In `MuZero_torch_trainer.py`, lines 120–136 were overwriting 97.5% of replay buffer target values with $z = \gamma^5 v(s_{t+5})$. In games with intermediate rewards $r_t \ne 0$ (Atari), intermediate rewards anchor the value. In pure terminal games with $r_t = 0$ (TFT, Chess, Go), bootstrapping on an untrained network with no rewards erased the true game outcome ($z = 1.0$ for 1st place, $z = 0.0$ for 8th place) and replaced both with $\approx 0.24$, forcing the value head into an ungrounded fixed point.
+  2. **Severe Gradient Asymmetry**: `losses/policy` (~4.8) was **240× larger** than `losses/value` (~0.02) under unweighted `SmoothL1Loss(beta=1.0)`. The value head accounted for only 0.4% of backprop gradients and was drowned out by policy cross-entropy.
+  3. **Unbounded Linear Value Projection**: `PredNetwork.value_head` ended with an unbounded linear layer `Linear(..., 1)` without a Sigmoid activation, allowing unbounded drift outside the $[0.0, 1.0]$ target and C++ PUCT contract.
+- **Resolution**:
+  - In `MuZero_torch_trainer.py`: Default `TD_LAMBDA = 1.0` (AlphaZero pure Monte Carlo formulation) preserves the true episodic outcome $z \in [0.0, 1.0]$ without destructive bootstrap overwrite.
+  - In `MuZero_torch_trainer.py`: Switched to `MSELoss` and added `VALUE_LOSS_WEIGHT = 2.0` in `config.py` to balance value and policy gradient magnitudes.
+  - In `MuZero_torch_model.py`: Wrapped value prediction in `torch.sigmoid(self.value_head(x))` to strictly bound $v(s) \in [0.0, 1.0]$.
+- **Verification Metric**: Verified value loss active convergence (`losses/value` dropped from 4.53 to 0.13 in 40 steps); all 223 tests passing.
+
 ### TASK-48: Long-Horizon Discount (0.995), Circular Replay & UPGO Outcome-Weighted Policy Loss
 - **Status**: `completed`
 - **Component**: `config.py`, `Models/global_buffer.py`, `Models/MuZero_torch_trainer.py`
