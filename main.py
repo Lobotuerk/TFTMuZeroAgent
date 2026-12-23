@@ -734,8 +734,8 @@ async def local_mode(args):
                         os.rename(eval_traj_path, final_traj_path)
                         print(f"[Replay] Saved tournament match replay to: {final_traj_path}", flush=True)
 
-                    # Only promote to league pool if mean placement across all 4 games is on the podium (<= 3.5)
-                    if mean_place <= 3.5:
+                    # Promote to league pool if mean placement across all 4 games is in top-half (<= 3.75)
+                    if mean_place <= 3.75:
                         champ_path = f"./checkpoint/league/champ_step_{orch.training_step}_{rank_str}.pth"
                         torch.save(orch.current_model.model.state_dict(), champ_path)
                         print(f"[League] Promoted new consistent champion to league pool: {champ_path} (Mean Rank: #{mean_place:.2f})", flush=True)
