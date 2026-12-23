@@ -510,16 +510,21 @@ async def local_mode(args):
     )
 
     checkpoint_path = getattr(args, "checkpoint", None) or "./checkpoint/latest_model.pth"
-    if os.path.isfile(checkpoint_path):
-        orch.current_model.load_weights_from_state_dict(
-            torch.load(checkpoint_path, map_location="cuda" if torch.cuda.is_available() else "cpu")
-        )
-        print(f"[Local] Loaded weights from {checkpoint_path}")
-    elif os.path.isfile("./checkpoint/model_1hour_trained.pth"):
-        orch.current_model.load_weights_from_state_dict(
-            torch.load("./checkpoint/model_1hour_trained.pth", map_location="cuda" if torch.cuda.is_available() else "cpu")
-        )
-        print("[Local] Resumed weights from ./checkpoint/model_1hour_trained.pth")
+    candidate_checkpoints = [checkpoint_path]
+    import glob, re
+    milestones = sorted(glob.glob("./checkpoint/current_*"), key=lambda x: int(re.search(r'current_(\d+)', x).group(1)) if re.search(r'current_(\d+)', x) else 0, reverse=True)
+    candidate_checkpoints.extend(milestones)
+    candidate_checkpoints.append("./checkpoint/model_1hour_trained.pth")
+
+    for cp in candidate_checkpoints:
+        if os.path.isfile(cp):
+            try:
+                state_dict = torch.load(cp, map_location="cuda" if torch.cuda.is_available() else "cpu")
+                orch.current_model.load_weights_from_state_dict(state_dict)
+                print(f"[Local] Loaded weights from {cp}")
+                break
+            except Exception as e:
+                print(f"[Local] Checkpoint {cp} corrupted or unreadable ({e}), attempting fallback...")
 
     # Restore training step counter from metadata or historical checkpoints/replays
     meta_file = "./checkpoint/training_metadata.json"
@@ -612,15 +617,19 @@ async def local_mode(args):
     last_eval_time = start_time
 
     def _save_latest():
-        torch.save(orch.current_model.model.state_dict(), "./checkpoint/latest_model.pth")
+        tmp_ckpt = "./checkpoint/latest_model.pth.tmp"
+        torch.save(orch.current_model.model.state_dict(), tmp_ckpt)
+        os.replace(tmp_ckpt, "./checkpoint/latest_model.pth")
         try:
             meta = {
                 "training_step": orch.training_step,
                 "games_completed": games_completed,
                 "timestamp": datetime.datetime.now().isoformat(),
             }
-            with open("./checkpoint/training_metadata.json", "w") as f:
+            tmp_meta = "./checkpoint/training_metadata.json.tmp"
+            with open(tmp_meta, "w") as f:
                 json.dump(meta, f, indent=2)
+            os.replace(tmp_meta, "./checkpoint/training_metadata.json")
         except Exception:
             pass
 
