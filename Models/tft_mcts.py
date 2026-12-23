@@ -220,14 +220,16 @@ class TFTState(MCTS_StateBase):
         self._cached_actions = None
         self._occupied_slots = None
         self._items_on_bench = None
+        self._shop_occupied = None
         if self.is_raw_observation and self.observation is not None:
             raw_t = self.observation.get('tensor') if isinstance(self.observation, dict) else self.observation
-            if isinstance(raw_t, np.ndarray) and raw_t.size >= 4754:
+            if isinstance(raw_t, np.ndarray) and raw_t.size >= 4914:
                 flat = raw_t.flatten()
                 board_occ = np.any(flat[:3416].reshape(28, 122) != 0, axis=1)
                 bench_occ = np.any(flat[3416:4514].reshape(9, 122) != 0, axis=1)
                 self._occupied_slots = np.concatenate([board_occ, bench_occ])
                 self._items_on_bench = np.any(flat[4514:4754].reshape(10, 24) != 0, axis=1)
+                self._shop_occupied = np.any(flat[4754:4914].reshape(5, 32) != 0, axis=1)
         
         if self.observation is not None:
             self._initialize_state(self.observation, is_raw_observation, precomputed)
@@ -350,6 +352,12 @@ class TFTState(MCTS_StateBase):
         other = ~is_move & ~is_buy & ~is_sell & ~is_item
 
         has_units = self._occupied_slots is not None and np.any(self._occupied_slots)
+        shop_mask_full = np.zeros(dims[1], dtype=bool)
+        if self._shop_occupied is not None:
+            shop_mask_full[:len(self._shop_occupied)] = self._shop_occupied
+        else:
+            shop_mask_full[:5] = t1_mask[:5]
+        buy_valid = is_buy & shop_mask_full[t1s]
 
         if has_units:
             occ_mask = self._occupied_slots[t1s]
@@ -357,14 +365,15 @@ class TFTState(MCTS_StateBase):
                 is_move |
                 is_item |
                 (is_sell & occ_mask) |
-                (is_buy & t1_mask[t1s]) |
+                buy_valid |
                 other
             )
         else:
             valid = type_valid & (
                 is_move |
                 is_item |
-                ((is_buy | is_sell) & t1_mask[t1s]) |
+                (is_sell & t1_mask[t1s]) |
+                buy_valid |
                 other
             )
 
@@ -541,15 +550,13 @@ class TFTState(MCTS_StateBase):
                 p_unit = unit_probs[t1] if 0 <= t1 < dims[1] else 0.0
                 scores[i] = p_type * p_unit
             elif a_type == 1:
-                # Move: P(Move) * P(Src | Move) * P(Dst | Move, Src)
-                p_src = unit_probs[t1] if 0 <= t1 < dims[1] else 0.0
-                p_dst = dest_probs[t2] if 0 <= t2 < dims[2] else 0.0
-                scores[i] = p_type * p_src * p_dst
+                # Move: One-Shot Spatial Auto-Formation Macro Action [1, 0, 0]
+                # Target 1 and Target 2 are dummy zeros (spatial matching handled by heatmap head)
+                scores[i] = p_type
             elif a_type == 6:
-                # Item: P(Item) * P(ItemSlot | Item) * P(TargetChamp | Item, ItemSlot)
-                p_item = item_probs[t1] if 0 <= t1 < 10 else 0.0
-                p_dest = dest_probs[t2] if 0 <= t2 < dims[2] else 0.0
-                scores[i] = p_type * p_item * p_dest
+                # Item: One-Shot Spatial Item Heatmap Macro Action [6, 0, 0]
+                # Target 1 and Target 2 are dummy zeros (bipartite matching handled by heatmap head)
+                scores[i] = p_type
             else:
                 p_t1 = t1_mask[t1] if 0 <= t1 < dims[1] else 0.0
                 p_t2 = t2_mask[t2] if 0 <= t2 < dims[2] else 0.0
