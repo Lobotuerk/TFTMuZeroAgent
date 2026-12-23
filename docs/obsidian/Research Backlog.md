@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-53: Eliminate 300s Synchronous Batch Watchdog in Local Training
+- **Status**: `completed`
+- **Component**: `main.py`
+- **Root Cause & Resolution**:
+  - In `main.py`, local mode was using a legacy batch loop `await asyncio.wait_for(orch.env_manager.run_fixed_games(...), timeout=300.0)`.
+  - In TFT, late-game matches that reach Stage 6 or 7 easily take 300 to 400 seconds.
+  - Whenever any match exceeded 300 seconds, the watchdog timed out, stopped the worker pool, and discarded all completed matches in that cycle without training on them, trapping the trainer in an infinite abort loop (`Steps` never moving).
+  - Replaced synchronous batch waiting with `orch.env_manager.run_continuously(orch.agent_manager, on_game_done=...)` running as a background task. Whenever any match finishes, its buffer flushes immediately and the trainer trains on it without blocking other environments.
+- **Verification Metric**: Verified continuous background streaming and GPU training; all 233 tests passing.
+
 ### TASK-52: Free-Threading Inplace Activation Fix & Atomic Checkpoint Resilience
 - **Status**: `completed`
 - **Component**: `Models/MuZero_torch_model.py`, `Models/MCTS_torch.py`, `main.py`
