@@ -32,6 +32,15 @@ except ImportError:
     MCTS_MoveBase = object
     MCTS_StateBase = object
 
+try:
+    from TFTSet4Gym.tft_set4_gym.observation_builder import COST, COST_INDEX
+    _CHAMP_COST_TABLE = np.zeros(65, dtype=np.int32)
+    for _name, _idx in COST_INDEX.items():
+        if 0 <= _idx < 65:
+            _CHAMP_COST_TABLE[_idx] = COST.get(_name, 1)
+except Exception:
+    _CHAMP_COST_TABLE = np.ones(65, dtype=np.int32)
+
 # Add parent directory to access config
 parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if parent_dir not in sys.path:
@@ -221,6 +230,7 @@ class TFTState(MCTS_StateBase):
         self._occupied_slots = None
         self._items_on_bench = None
         self._shop_occupied = None
+        self._shop_available = None
         self._bench_full = False
         self._gold = 0.0
         if self.is_raw_observation and self.observation is not None:
@@ -234,6 +244,20 @@ class TFTState(MCTS_StateBase):
                 self._shop_occupied = np.any(flat[4754:4914].reshape(5, 32) != 0, axis=1)
                 self._bench_full = bool(np.all(bench_occ))
                 self._gold = float(flat[4946])
+
+                # Exact per-slot shop affordability (card present, bench has room, gold >= cost)
+                self._shop_available = np.zeros(5, dtype=bool)
+                if not self._bench_full and self._gold >= 1.0:
+                    shop_tensor = flat[4754:4914].reshape(5, 32)
+                    chosen_slot = int(flat[4914]) - 1 if flat[4914] >= 1.0 else -1
+                    for i in range(5):
+                        if np.any(shop_tensor[i] != 0):
+                            champ_id = int(round(shop_tensor[i, 0]))
+                            cost = _CHAMP_COST_TABLE[champ_id] if 0 <= champ_id < len(_CHAMP_COST_TABLE) else 1
+                            if i == chosen_slot:
+                                cost *= 3
+                            if self._gold >= cost:
+                                self._shop_available[i] = True
         
         if self.observation is not None:
             self._initialize_state(self.observation, is_raw_observation, precomputed)
@@ -359,9 +383,11 @@ class TFTState(MCTS_StateBase):
 
         has_units = self._occupied_slots is not None and np.any(self._occupied_slots)
 
-        # 1. Buy validation: slot must be occupied in shop, bench must not be full, gold >= 1
+        # 1. Buy validation: slot must be available in shop (card present, bench has room, gold >= cost)
         shop_mask_full = np.zeros(dims[1], dtype=bool)
-        if self._shop_occupied is not None:
+        if self._shop_available is not None:
+            shop_mask_full[:len(self._shop_available)] = self._shop_available
+        elif self._shop_occupied is not None:
             can_buy = (not self._bench_full) and (self._gold >= 1.0)
             if can_buy:
                 shop_mask_full[:len(self._shop_occupied)] = self._shop_occupied

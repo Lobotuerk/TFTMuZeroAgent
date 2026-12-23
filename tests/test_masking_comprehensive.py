@@ -71,6 +71,22 @@ class TestComprehensiveActionMasking:
         buy_actions = [a for a in actions if a[0] == 2]
         assert len(buy_actions) == 0, "No buy actions allowed when player has 0 gold"
 
+    def test_buy_masked_when_unaffordable(self):
+        """Buying slot i must be masked out if card cost > player gold."""
+        from TFTSet4Gym.tft_set4_gym.observation_builder import COST_INDEX
+        tensor = self.raw_obs['tensor'].copy()
+        tensor[4946] = 2.0  # 2 gold
+        # Slot 0: Ahri (cost 4)
+        tensor[4754 + 0*32 : 4754 + 1*32] = COST_INDEX['ahri']
+        # Slot 1: Diana (cost 1)
+        tensor[4754 + 1*32 : 4754 + 2*32] = COST_INDEX['diana']
+        obs = {'tensor': tensor, 'action_mask': self.raw_obs['action_mask']}
+
+        state = TFTState(obs, mask=self.raw_obs['action_mask'])
+        actions = [m.to_env_action() for m in state.actions_to_try()]
+        assert [2, 0, 0] not in actions, "Buy slot 0 (Ahri, 4g) MUST BE MASKED OUT when player has 2g"
+        assert [2, 1, 0] in actions, "Buy slot 1 (Diana, 1g) MUST BE LEGAL when player has 2g"
+
     def test_sell_only_legal_for_occupied_slots(self):
         """Selling slot i must be illegal if slot i is empty, and legal if occupied."""
         tensor = self.raw_obs['tensor'].copy()
