@@ -37,6 +37,7 @@ class TestComprehensiveActionMasking:
     def test_buy_masked_when_shop_slot_is_empty(self):
         """Buying slot i must be masked out when slot i in the shop is empty."""
         tensor = self.raw_obs['tensor'].copy()
+        tensor[4946] = 50.0  # Ensure plenty of gold to isolate occupancy check
         # Empty out shop slot 0 (slice 4754 to 4754+32)
         tensor[4754:4754 + 32] = 0.0
         obs = {'tensor': tensor, 'action_mask': self.raw_obs['action_mask']}

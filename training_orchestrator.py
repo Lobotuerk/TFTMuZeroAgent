@@ -93,7 +93,7 @@ def _env_worker_main(env_id: int, conn):
                 try:
                     arr = np.asarray(action).flatten()
                     if arr.size >= 3:
-                        processed[pid] = [int(x) for x in arr[:3]]
+                        processed[pid] = [int(x) for x in arr]
                     else:
                         processed[pid] = [0, 0, 0]
                 except Exception:

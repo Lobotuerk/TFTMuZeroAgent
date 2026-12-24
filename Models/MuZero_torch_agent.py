@@ -172,6 +172,7 @@ class MuZeroAgent(BaseAgent):
                 game_id = pid.split("_player")[0]
 
             env_move, action_vector = self._generate_action_with_mcts(obs, mask, precomputed=pc, game_id=game_id)
+            env_move = self._attach_heatmap_assignments(env_move, obs, pc.get('hidden_state'))
 
             value = 0.0
             if 'value' in pc:
@@ -222,6 +223,41 @@ class MuZeroAgent(BaseAgent):
         self.load_weights_from_state_dict(weights)
         print(f"Weights loaded successfully from {weights_path}")
     
+    def _attach_heatmap_assignments(self, env_move, observation, hidden_state):
+        """AlphaStar Case B: If Move [1, 0, 0] or Item [6, 0, 0], query neural heatmap decoders and attach assignments."""
+        env_move_list = list(env_move)
+        if len(env_move_list) < 3 or hidden_state is None:
+            return env_move
+        flat_obs = np.asarray(observation).flatten()
+        noise_temp = 0.8 if self.training else 0.0
+
+        if env_move_list[0] == 1 and env_move_list[1] == 0 and env_move_list[2] == 0:
+            if flat_obs.size >= 4952:
+                board_occ = np.any(flat_obs[:3416].reshape(28, 122) != 0, axis=1)
+                bench_occ = np.any(flat_obs[3416:4514].reshape(9, 122) != 0, axis=1)
+                occ = np.concatenate([board_occ, bench_occ])
+                active_slots = [int(i) for i in np.flatnonzero(occ)]
+                level = int(flat_obs[4947]) if flat_obs.size > 4947 else 5
+                assignment = self.model.predict_spatial_assignment(hidden_state, active_slots, max_units=level, noise_temperature=noise_temp)
+                for u, h in assignment.items():
+                    env_move_list.extend([int(u), int(h)])
+                return env_move_list
+
+        elif env_move_list[0] == 6 and env_move_list[1] == 0 and env_move_list[2] == 0:
+            if flat_obs.size >= 4754:
+                item_occ = np.any(flat_obs[4514:4754].reshape(10, 24) != 0, axis=1)
+                active_items = [int(i) for i in np.flatnonzero(item_occ)]
+                board_occ = np.any(flat_obs[:3416].reshape(28, 122) != 0, axis=1)
+                bench_occ = np.any(flat_obs[3416:4514].reshape(9, 122) != 0, axis=1)
+                occ = np.concatenate([board_occ, bench_occ])
+                active_champs = [int(i) for i in np.flatnonzero(occ)]
+                assignment = self.model.predict_item_assignment(hidden_state, active_items, active_champs, noise_temperature=noise_temp)
+                for i_slot, c_slot in assignment:
+                    env_move_list.extend([int(i_slot), int(c_slot)])
+                return env_move_list
+
+        return env_move
+
     def _select_action_impl(self, 
                      observation, action_mask, reward=None, terminated=None, precomputed_results=None) -> Tuple[List[int], np.ndarray, float]:
         """
@@ -232,6 +268,9 @@ class MuZeroAgent(BaseAgent):
             observation, action_mask, precomputed=precomputed_results
         )
         
+        hs = precomputed_results.get('hidden_state') if precomputed_results else None
+        env_move = self._attach_heatmap_assignments(env_move, observation, hs)
+
         # Extract value from precomputed if available
         value = 0.0
         if precomputed_results and 'value' in precomputed_results:
