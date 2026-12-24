@@ -84,6 +84,18 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-55: AlphaStar UPGO Heatmap Policy Gradient & Gumbel Noise Exploration
+- **Status**: `completed`
+- **Component**: `Models/MuZero_torch_model.py`, `Models/MuZero_torch_trainer.py`, `TFTSet4Gym/tft_set4_gym/step_function.py`
+- **Resolution**:
+  - **Gumbel Exploration Noise**: In `predict_spatial_assignment` and `predict_item_assignment`, added Gumbel noise perturbation ($\tau = 0.8$ during training, $\tau = 0.0$ in evaluation). This encourages units and items to explore novel frontline/backline configurations and item-champion pairings.
+  - **Differentiable Heatmap Computation**: Added `compute_heatmaps(hidden_state)` to `PredNetwork` and `MuZeroNetwork`, returning spatial `[batch, 37, 28]` and item `[batch, 10, 37]` heatmap logits with full autograd tracking.
+  - **Advantage-Weighted Policy Gradient**: In `MuZero_torch_trainer.py`, whenever macro Move (`1`) or macro Item (`6`) is executed, the heatmap logits are optimized via UPGO advantage policy gradient:
+    $$w(z, \hat{A}_t) = \text{clamp}(0.2 + 0.8 \cdot z + (z - v(s_t)), \; 0.05, \; 2.0)$$
+    $$\mathcal{L} = -w(z, \hat{A}_t) \cdot \sum \log P(\text{assignment} \mid s) - 0.01 \cdot \text{Entropy}$$
+    Winning and podium matches ($z = 1.0, \hat{A}_t > 0$) strongly reinforce successful formations, while bad collapses are suppressed.
+- **Verification Metric**: Verified gradient propagation to heatmap parameters; logged `losses/heatmap` to TensorBoard; all 233 unit and integration tests passing.
+
 ### TASK-54: Fix Board Slot Indexing Transposition (y * 7 + x vs x * 4 + y)
 - **Status**: `completed`
 - **Component**: `TFTSet4Gym/tft_set4_gym/observation_builder.py`
