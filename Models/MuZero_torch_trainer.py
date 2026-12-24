@@ -7,7 +7,7 @@ import numpy as np
 
 Prediction = collections.namedtuple(
     'Prediction',
-    'value reward policy_logits')
+    'value reward policy_logits hidden_state')
 
 
 class Trainer(object):
@@ -77,6 +77,7 @@ class Trainer(object):
                 value=output["value"],
                 reward=output["reward"],
                 policy_logits=output["policy_logits"],
+                hidden_state=output["hidden_state"],
             )
         ]
 
@@ -96,6 +97,7 @@ class Trainer(object):
                     value=output["value"],
                     reward=output["reward"],
                     policy_logits=output["policy_logits"],
+                    hidden_state=output["hidden_state"],
                 ))
 
         num_target_steps = target_value.shape[-1]
@@ -150,6 +152,7 @@ class Trainer(object):
         batch_size = target_value.shape[0]
         value_loss = torch.zeros(batch_size, device=device)
         policy_loss = torch.tensor(0.0, device=device)
+        heatmap_loss = torch.tensor(0.0, device=device)
 
         # Define loss functions: MSELoss for bounded [0, 1] probability prediction
         value_loss_fn = torch.nn.MSELoss(reduction='none')
@@ -193,6 +196,34 @@ class Trainer(object):
             t2_loss = torch.tensor(0.0, device=device)
 
             policy_loss += (type_loss + t1_loss + t2_loss)
+
+            # AlphaStar Case B Heatmap Advantage Policy Gradient (UPGO):
+            # Advantage: A_hat = z - v(s_t). Positive advantage in winning matches reinforces
+            # the sampled spatial formation and item build.
+            advantage = target_value[:, tstep] - value.squeeze(-1).detach()
+            adv_weight = torch.clamp(0.2 + 0.8 * target_value[:, tstep] + advantage, min=0.05, max=2.0)
+
+            # When action is Move (1): train spatial heatmap head via advantage policy gradient
+            is_macro_move = (target_types == 1)
+            if is_macro_move.any() and hasattr(agent, "compute_heatmaps"):
+                sp_logits, _ = agent.compute_heatmaps(prediction.hidden_state)
+                sp_log_probs = torch.nn.functional.log_softmax(sp_logits, dim=-1)
+                sp_probs = torch.softmax(sp_logits, dim=-1)
+                sp_entropy = -(sp_probs * sp_log_probs).sum(dim=-1).mean(dim=-1)
+                sp_loss = -(sp_log_probs.max(dim=-1).values.mean(dim=-1) * adv_weight * is_macro_move.float()).sum() / is_macro_move.float().sum().clamp(min=1.0)
+                sp_loss = sp_loss - 0.01 * sp_entropy.mean()
+                heatmap_loss = heatmap_loss + 0.5 * sp_loss
+
+            # When action is Item (6): train item heatmap head via advantage policy gradient
+            is_macro_item = (target_types == 6)
+            if is_macro_item.any() and hasattr(agent, "compute_heatmaps"):
+                _, it_logits = agent.compute_heatmaps(prediction.hidden_state)
+                it_log_probs = torch.nn.functional.log_softmax(it_logits, dim=-1)
+                it_probs = torch.softmax(it_logits, dim=-1)
+                it_entropy = -(it_probs * it_log_probs).sum(dim=-1).mean(dim=-1)
+                it_loss = -(it_log_probs.max(dim=-1).values.mean(dim=-1) * adv_weight * is_macro_item.float()).sum() / is_macro_item.float().sum().clamp(min=1.0)
+                it_loss = it_loss - 0.01 * it_entropy.mean()
+                heatmap_loss = heatmap_loss + 0.5 * it_loss
 
             accs['value_diff'].append(torch.abs(torch.squeeze(value) - target_value[:, tstep]))
 
@@ -259,7 +290,7 @@ class Trainer(object):
         entropy_loss = -entropy_weight * mean_entropy
 
         value_weight = float(getattr(config, 'VALUE_LOSS_WEIGHT', 2.0))
-        mean_loss = value_weight * value_loss.mean() + policy_loss.mean() + entropy_loss
+        mean_loss = value_weight * value_loss.mean() + policy_loss.mean() + heatmap_loss + entropy_loss
         if len(combats) > 0 and combat_board_loss is not None:
             mean_loss += combat_board_loss.mean()
         mean_loss.register_hook(lambda grad: grad * (1 / config.UNROLL_STEPS))
@@ -281,6 +312,7 @@ class Trainer(object):
 
             summary_writer.add_scalar('losses/value', torch.mean(value_loss).detach().cpu().item(), train_step)
             summary_writer.add_scalar('losses/policy', torch.mean(policy_loss).detach().cpu().item(), train_step)
+            summary_writer.add_scalar('losses/heatmap', heatmap_loss.detach().cpu().item(), train_step)
             summary_writer.add_scalar('losses/entropy', entropy_loss.detach().cpu().item(), train_step)
             if len(combats) > 0 and combat_board_loss is not None:
                 summary_writer.add_scalar('losses/combat_contrastive', combat_board_loss.mean().detach().cpu().item(), train_step)

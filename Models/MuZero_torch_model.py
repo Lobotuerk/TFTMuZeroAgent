@@ -173,13 +173,17 @@ class MuZeroNetwork(AbstractNetwork):
                 pass
         return self
 
-    def predict_spatial_assignment(self, hidden_state: torch.Tensor, active_slots: List[int], max_units: int) -> Dict[int, int]:
+    def predict_spatial_assignment(self, hidden_state: torch.Tensor, active_slots: List[int], max_units: int, noise_temperature: float = 0.0) -> Dict[int, int]:
         """Query AlphaStar Case B learned spatial heatmap head for collision-free board assignment."""
-        return self.prediction_network.predict_spatial_assignment(hidden_state, active_slots, max_units)
+        return self.prediction_network.predict_spatial_assignment(hidden_state, active_slots, max_units, noise_temperature=noise_temperature)
 
-    def predict_item_assignment(self, hidden_state: torch.Tensor, active_item_slots: List[int], active_champ_slots: List[int]) -> List[Tuple[int, int]]:
+    def predict_item_assignment(self, hidden_state: torch.Tensor, active_item_slots: List[int], active_champ_slots: List[int], noise_temperature: float = 0.0) -> List[Tuple[int, int]]:
         """Query AlphaStar Case B learned item heatmap head for optimal item-to-champion assignment."""
-        return self.prediction_network.predict_item_assignment(hidden_state, active_item_slots, active_champ_slots)
+        return self.prediction_network.predict_item_assignment(hidden_state, active_item_slots, active_champ_slots, noise_temperature=noise_temperature)
+
+    def compute_heatmaps(self, hidden_state: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Query spatial and item heatmap logits with gradients for advantage policy gradient training."""
+        return self.prediction_network.compute_heatmaps(hidden_state)
 
     def prediction(self, encoded_state):
         policy_logits, value = self.prediction_network(encoded_state)
@@ -397,8 +401,21 @@ class PredNetwork(torch.nn.Module):
         # AlphaStar Case B Learnable Item-to-Champion Heatmap Head
         self.item_heatmap_head = ItemHeatmapHead(h_last, d_model=64)
 
-    def predict_spatial_assignment(self, hidden_state: torch.Tensor, active_slots: List[int], max_units: int) -> Dict[int, int]:
-        """AlphaStar Case B: Compute learned 2D heatmap scores and perform optimal collision-free bipartite matching."""
+    def compute_heatmaps(self, hidden_state: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Compute 2D spatial [batch, 37, 28] and item [batch, 10, 37] heatmap logits with gradients."""
+        if hidden_state.dim() == 1:
+            hidden_state = hidden_state.unsqueeze(0)
+        x = self.relu(self.dense1(hidden_state))
+        for i in range(len(self.res_layers)):
+            residual = x
+            x = self.res_lns[i](self.res_layers[i](x))
+            x = self.relu(x) + residual
+        spatial_logits = self.spatial_heatmap_head(x)  # [batch, 37, 28]
+        item_logits = self.item_heatmap_head(x)        # [batch, 10, 37]
+        return spatial_logits, item_logits
+
+    def predict_spatial_assignment(self, hidden_state: torch.Tensor, active_slots: List[int], max_units: int, noise_temperature: float = 0.0) -> Dict[int, int]:
+        """AlphaStar Case B: Compute learned 2D heatmap scores with optional Gumbel exploration noise."""
         if hidden_state.dim() == 1:
             hidden_state = hidden_state.unsqueeze(0)
         with torch.no_grad():
@@ -409,6 +426,11 @@ class PredNetwork(torch.nn.Module):
                 x = self.relu(x) + residual
             heatmaps = self.spatial_heatmap_head(x)  # [1, 37, 28]
             scores = heatmaps[0].cpu().numpy()
+
+        if noise_temperature > 0.0:
+            u = np.random.uniform(1e-6, 1.0 - 1e-6, size=scores.shape)
+            gumbel = -np.log(-np.log(u))
+            scores = scores + noise_temperature * gumbel
 
         unit_conf = [(u, float(np.max(scores[u]))) for u in active_slots if 0 <= u < 37]
         unit_conf.sort(key=lambda x: x[1], reverse=True)
@@ -428,8 +450,8 @@ class PredNetwork(torch.nn.Module):
 
         return assignment
 
-    def predict_item_assignment(self, hidden_state: torch.Tensor, active_item_slots: List[int], active_champ_slots: List[int]) -> List[Tuple[int, int]]:
-        """AlphaStar Case B: Compute learned 2D item heatmap scores and perform optimal bipartite matching."""
+    def predict_item_assignment(self, hidden_state: torch.Tensor, active_item_slots: List[int], active_champ_slots: List[int], noise_temperature: float = 0.0) -> List[Tuple[int, int]]:
+        """AlphaStar Case B: Compute learned 2D item heatmap scores with optional Gumbel exploration noise."""
         if hidden_state.dim() == 1:
             hidden_state = hidden_state.unsqueeze(0)
         with torch.no_grad():
@@ -440,6 +462,11 @@ class PredNetwork(torch.nn.Module):
                 x = self.relu(x) + residual
             heatmaps = self.item_heatmap_head(x)  # [1, 10, 37]
             scores = heatmaps[0].cpu().numpy()
+
+        if noise_temperature > 0.0:
+            u = np.random.uniform(1e-6, 1.0 - 1e-6, size=scores.shape)
+            gumbel = -np.log(-np.log(u))
+            scores = scores + noise_temperature * gumbel
 
         pairs = []
         for i_slot in active_item_slots:
