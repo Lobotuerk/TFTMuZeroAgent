@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-54: Fix Board Slot Indexing Transposition (y * 7 + x vs x * 4 + y)
+- **Status**: `completed`
+- **Component**: `TFTSet4Gym/tft_set4_gym/observation_builder.py`
+- **Root Cause & Resolution**:
+  - In `TFTSet4Gym/tft_set4_gym/step_function.py`, 1D board action coordinates follow the canonical formula $\text{dcord} = y \times 7 + x$ ($x = \text{dcord} \pmod 7$, $y = \text{dcord} // 7$), which also matches `player.py`, `Common_agents.py`, and `ui/engine.py`.
+  - In `observation_builder.py`, lines 158, 318, and 464 had an inverted formula: $\text{slot\_idx} = x \times 4 + y$.
+  - This transposition caused board tile $(1, 0)$ to be sold by the simulator when action `[3, 1, 0]` was executed, but `observation_builder` had mapped index $1$ to $(0, 1)$, which remained alive on the board. The mask for slot $1$ remained $1$ permanently, causing the agent to get trapped spamming `[3, 1, 0]` over 140 times per match.
+  - Aligned all board encoding and mask indices in `observation_builder.py` to the canonical row-major formula: $\text{slot\_idx} = y \times 7 + x$.
+- **Verification Metric**: Verified in live matches that all action types are actively utilized (Move: 14%, Buy: 12%, Sell: 13%, Reroll: 10%, Level: 5%, Item: 6%, Pass: 40%) with maximum consecutive non-pass actions dropping from 149 down to 3; all 233 tests passing.
+
 ### TASK-53: Eliminate 300s Synchronous Batch Watchdog in Local Training
 - **Status**: `completed`
 - **Component**: `main.py`
