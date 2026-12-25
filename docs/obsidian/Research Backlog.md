@@ -84,6 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-59: Fix Inhomogeneous Action Batch Array Error in Replay Buffer
+- **Status**: `completed`
+- **Component**: `Models/replay_buffer.py`, `Models/global_buffer.py`
+- **Root Cause & Resolution**:
+  - When extended action vectors with neural heatmap pairings (`[1, 0, 0, u1, h1, ...]`, length > 3) were passed to `env.step()`, they were also being saved verbatim into `replay_buffer.actions`.
+  - When `global_buffer._format_batch()` attempted `np.array(action_batch)` with batch size 128 and unroll steps 25, the varying action lengths caused NumPy to raise: `ValueError: setting an array element with a sequence. The requested array has an inhomogeneous shape after 2 dimensions.`
+  - In `replay_buffer.py:store_step()` and `global_buffer.py:_format_batch()`, actions stored for neural network policy loss are now normalized to canonical 3D `[int(type), int(t1), int(t2)]`.
+- **Verification Metric**: Verified replay buffer sampling with batch size 128 produces exact `(128, 25, 3)` numpy array; all 233 unit and integration tests passing.
+
 ### TASK-58: Per-Game Dynamic Lobby Reshuffling & Seat Randomization
 - **Status**: `completed`
 - **Component**: `Models/agent_manager.py`, `training_orchestrator.py`, `main.py`
