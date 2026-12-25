@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-60: Meta Archetype Trajectory Ingestion & Epsilon Prior Floor
+- **Status**: `completed`
+- **Component**: `Models/agent_manager.py`, `Models/tft_mcts.py`, `main.py`
+- **Root Cause & Resolution**:
+  - In tournament evaluations, heuristic meta bots (`Cultist`, `Duelist`, `Brawler`, `VanguardMystic`) were consistently taking 1st–4th place with 3-star synergistic compositions and Level 8 boards, while MuZero sat at Level 5 with random 1-star un-synergized units.
+  - **The Culprit**: `main.py` had instantiated all meta bots with `global_buffer=None, save_data=False`! The replay buffer was throwing away 100% of the winning 1st-place Set 4 master-tier matches and training exclusively on MuZero's own 7th-place losses. MuZero never saw a single example of a winning composition in its training data!
+  - **Meta Demonstration Ingestion**: Passed `global_buffer=orch.global_buffer, save_data=True` to all meta archetypes in `agent_manager.py` and `main.py`. Winning 1st-place trajectories ($z = 1.0$) now directly enter the training buffer, teaching the policy head synergy pairs, star upgrading, and leveling curves.
+  - **AlphaStar Epsilon Prior Floor**: Added KataGo/AlphaStar $\epsilon$-uniform prior floor ($\epsilon = 0.20$) in `TFTState.get_action_probabilities()` to guarantee that frozen low-logit moves (like Level and Item) receive at least 2% prior probability, unblocking MCTS exploration.
+- **Verification Metric**: Verified meta archetype trajectories flow directly into `GlobalBuffer` with $z = 1.0$; verified all 233 unit and integration tests passing.
+
 ### TASK-59: Fix Inhomogeneous Action Batch Array Error in Replay Buffer
 - **Status**: `completed`
 - **Component**: `Models/replay_buffer.py`, `Models/global_buffer.py`
