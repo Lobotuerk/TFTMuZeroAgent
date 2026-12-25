@@ -486,9 +486,9 @@ class BuyingAgent(BaseAgent):
                 pos = unit["pos_y"] * 7 + unit["pos_x"]
                 return [3, pos, 0]
         
-        # Level up logic
+        # Level up logic: macro level above 50g interest in 1 step
         if gold > 54.0 and level < 8.0:
-            return [5, 0, 0]  # action_type=5 for level up
+            return [5, 2, 0]  # action_type=5, param1=2 for macro level above 50g interest
         
         # Refresh logic  
         if (level >= 6.0 or len(board) >= level) and gold > 52.0:
@@ -649,8 +649,8 @@ class RerollAgent(BuyingAgent):
         level = extract_field_from_observation(obs, 'level')
         if gold > 30.0 and level <= 6:
             return [4, 0, 0]
-        if gold > 60.0 and level < 6:
-            return [5, 0, 0]
+        if gold > 54.0 and level < 8:
+            return [5, 2, 0]
             
         return super()._select_action_impl(obs, action_mask)
 
@@ -663,8 +663,8 @@ class FastLevelAgent(BaseAgent):
         gold = extract_field_from_observation(obs, 'gold')
         level = extract_field_from_observation(obs, 'level')
         
-        if gold > 40.0 and level < 8:
-            return [5, 0, 0]
+        if gold > 54.0 and level < 8:
+            return [5, 2, 0]
             
         units_in_shop = get_shop_units_from_observation(obs)
         if gold > 60.0 and len(units_in_shop) > 0 and units_in_shop[0] != " ":

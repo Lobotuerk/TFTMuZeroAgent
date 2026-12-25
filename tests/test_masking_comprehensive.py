@@ -129,7 +129,7 @@ class TestComprehensiveActionMasking:
 
         state_20g = TFTState(obs, mask=mask)
         actions_20g = [m.to_env_action() for m in state_20g.actions_to_try()]
-        assert [5, 0, 0] in actions_20g, "Atomic level [5, 0, 0] should be legal at 20g"
+        assert [5, 0, 0] not in actions_20g, "Atomic level [5, 0, 0] is pruned from MCTS actions"
         assert [5, 1, 0] in actions_20g, "Level to next [5, 1, 0] should be legal at 20g"
         assert [5, 2, 0] not in actions_20g, "Level above 50g [5, 2, 0] MUST BE ILLEGAL at 20g"
 
