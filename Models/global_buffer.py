@@ -93,7 +93,15 @@ class GameplayBuffer:
         bootstrap_depth_batch = []
         for sample in samples:
             observation_batch.append(sample[0])
-            action_batch.append(sample[1])
+            actions = sample[1]
+            if isinstance(actions, (list, tuple)) and len(actions) > 0 and hasattr(actions[0], '__getitem__'):
+                clean_actions = [
+                    [int(a[0]), int(a[1]), int(a[2])] if hasattr(a, '__getitem__') and len(a) >= 3 else [0, 0, 0]
+                    for a in actions
+                ]
+            else:
+                clean_actions = actions
+            action_batch.append(clean_actions)
             value_batch.append(sample[2])
             reward_batch.append(sample[3])
             policy_batch.append(sample[4])
