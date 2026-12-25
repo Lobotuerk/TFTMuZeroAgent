@@ -608,7 +608,8 @@ async def local_mode(args):
 
     duration = getattr(args, "duration", 0)
     eval_interval = getattr(args, "eval_interval", 600)
-    # games_completed was restored from training_metadata.json; preserve cumulative count
+    # games_completed was restored from training_metadata.json; track session games for accurate rate calculation
+    session_games_completed = 0
     loss_history = []
     action_latencies = []
 
@@ -636,8 +637,9 @@ async def local_mode(args):
     print(f"[Local] Starting continuous streaming collection & training loop (per-game lobby reshuffling)...", flush=True)
 
     async def _on_game_done(result):
-        nonlocal games_completed
+        nonlocal games_completed, session_games_completed
         games_completed += 1
+        session_games_completed += 1
 
     def _create_lobby(game_id: str):
         _refresh_league_opponents()
@@ -697,8 +699,8 @@ async def local_mode(args):
                 recent_loss = float(np.mean(loss_history[-20:])) if loss_history else 0.0
                 buf_size = orch.global_buffer.get_gameplay_buffer_size()
                 avg_act_ms = float(np.mean(action_latencies[-100:]) * 1000) if action_latencies else 0.0
-                g_rate = games_completed / (elapsed / 60) if elapsed > 0 else 0.0
-                print(f"[{time.strftime('%H:%M:%S')}] Elapsed: {elapsed/60:.1f}m | Games: {games_completed} ({g_rate:.1f} g/m) | Steps: {orch.training_step} | Loss: {recent_loss:.2f} | Act: {avg_act_ms:.1f}ms | Buffer: {buf_size}", flush=True)
+                g_rate = session_games_completed / (elapsed / 60) if elapsed > 0 else 0.0
+                print(f"[{time.strftime('%H:%M:%S')}] Elapsed: {elapsed/60:.1f}m | Games: {games_completed} (+{session_games_completed}, {g_rate:.1f} g/m) | Steps: {orch.training_step} | Loss: {recent_loss:.2f} | Act: {avg_act_ms:.1f}ms | Buffer: {buf_size}", flush=True)
                 last_report_time = now
 
             if not trained_any:
