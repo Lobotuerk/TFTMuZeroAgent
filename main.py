@@ -597,7 +597,7 @@ async def local_mode(args):
         (archetype_bots[2], 1),        # Meta archetype 3
         (archetype_bots[3], 1),        # Meta archetype 4
     ]
-    orch.agent_manager, _ = create_custom_agent_setup(collection_configs)
+    orch.agent_manager, _ = create_custom_agent_setup(collection_configs, global_buffer=orch.global_buffer)
     num_workers = cfg.concurrent_games if cfg.concurrent_games > 0 else 4
     orch.env_manager = orch._create_env_manager(num_workers)
 

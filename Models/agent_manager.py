@@ -367,11 +367,13 @@ class BatchInferenceServer:
 
 class EnhancedAgentManager:
     def __init__(self, batch_processor: Optional[BatchInferenceServer] = None,
-                 metrics_collector: Optional[MetricsCollector] = None):
+                 metrics_collector: Optional[MetricsCollector] = None,
+                 global_buffer: Optional[Any] = None):
         self.agents: Dict[Any, Any] = {}
         self.player_to_agent: Dict[str, type] = {}
         self.batch_processor = batch_processor or BatchInferenceServer(metrics_collector=metrics_collector)
         self.metrics_collector = metrics_collector
+        self.global_buffer = global_buffer
 
         self.inference_times = defaultdict(list)
         self.batch_sizes = defaultdict(list)
@@ -409,7 +411,11 @@ class EnhancedAgentManager:
                 assigned += 1
 
         needed = config.NUM_PLAYERS - assigned
-        archetypes = get_random_meta_archetype_agents(needed)
+        archetypes = get_random_meta_archetype_agents(
+            needed,
+            global_buffer=self.global_buffer,
+            save_data=(self.global_buffer is not None)
+        )
         for arch in archetypes:
             mapping[seats[assigned]] = arch
             assigned += 1
@@ -759,7 +765,8 @@ def create_enhanced_setup(agent_configs: Optional[List[Tuple[Any, int]]] = None,
                           max_batch_size: Optional[int] = None,
                           batch_timeout_ms: float = 5.0,
                           gpu_memory_fraction: float = 0.7,
-                          metrics_collector: Optional[MetricsCollector] = None):
+                          metrics_collector: Optional[MetricsCollector] = None,
+                          global_buffer: Optional[Any] = None):
     if max_batch_size is None:
         max_batch_size = config.NUM_PLAYERS
 
@@ -769,7 +776,7 @@ def create_enhanced_setup(agent_configs: Optional[List[Tuple[Any, int]]] = None,
         gpu_memory_fraction=gpu_memory_fraction,
         metrics_collector=metrics_collector,
     )
-    agent_manager = EnhancedAgentManager(batch_processor, metrics_collector=metrics_collector)
+    agent_manager = EnhancedAgentManager(batch_processor, metrics_collector=metrics_collector, global_buffer=global_buffer)
 
     if agent_configs is None:
         agent_configs = _create_default_agent_configs()

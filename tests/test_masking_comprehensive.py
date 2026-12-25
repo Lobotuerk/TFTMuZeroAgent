@@ -77,6 +77,7 @@ class TestComprehensiveActionMasking:
         from TFTSet4Gym.tft_set4_gym.observation_builder import COST_INDEX
         tensor = self.raw_obs['tensor'].copy()
         tensor[4946] = 2.0  # 2 gold
+        tensor[4914] = 0.0  # Clear chosen modifier so base costs apply
         # Slot 0: Ahri (cost 4)
         tensor[4754 + 0*32 : 4754 + 1*32] = COST_INDEX['ahri']
         # Slot 1: Diana (cost 1)

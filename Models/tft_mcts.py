@@ -328,10 +328,14 @@ class TFTState(MCTS_StateBase):
                     device = next(self.network.parameters()).device
                 except Exception:
                     device = getattr(self.network, 'device', torch.device("cuda" if torch.cuda.is_available() else "cpu"))
-                if isinstance(observation, torch.Tensor):
-                    input_obs = observation.to(device)
+                if isinstance(observation, dict):
+                    obs_data = observation.get('tensor', observation)
                 else:
-                    input_obs = torch.tensor(observation, dtype=torch.float32).to(device)
+                    obs_data = observation
+                if isinstance(obs_data, torch.Tensor):
+                    input_obs = obs_data.to(device)
+                else:
+                    input_obs = torch.tensor(obs_data, dtype=torch.float32).to(device)
                 
                 # Handle batching
                 if input_obs.ndim == 1:
@@ -628,7 +632,12 @@ class TFTState(MCTS_StateBase):
 
         total = scores.sum()
         if total > 0:
-            probs = (scores / total).tolist()
+            raw_probs = scores / total
+            # SOTA AlphaStar / KataGo epsilon-uniform prior floor (eps=0.20)
+            # Guarantees all legal moves receive PUCT exploration visits, breaking policy freeze
+            eps = 0.20
+            floor = eps / len(moves)
+            probs = ((1.0 - eps) * raw_probs + floor).tolist()
         else:
             probs = [1.0 / len(moves)] * len(moves)
 
