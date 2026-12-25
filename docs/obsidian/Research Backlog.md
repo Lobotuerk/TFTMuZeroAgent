@@ -84,6 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-63: Resilient IPC Inference Timeout & Device-Safe Heatmap Tensors
+- **Status**: `completed`
+- **Component**: `training_orchestrator.py`, `Models/MuZero_torch_model.py`
+- **Root Cause & Resolution**:
+  - In `training_orchestrator.py`, `actions = await asyncio.wait_for(agent_manager.get_actions(...), timeout=30.0)` enforced an aggressive 30-second timeout.
+  - When 8 concurrent environments with 8 players each (64 concurrent agents) all hit GPU inference during dense unrolls, an inference batch occasionally took ~32 seconds, triggering `asyncio.TimeoutError` and logging `[MPEnv {id}] inference error: ...`. The handler then sent `('stop', None)`, killing the environment subprocess.
+  - Furthermore, in `MuZero_torch_model.py`, `predict_spatial_assignment` and `predict_item_assignment` assumed `hidden_state` was already a CUDA tensor. If called with a CPU tensor or NumPy array, PyTorch threw a device mismatch error.
+  - Increased timeout from 30.0s to 120.0s. If any transient inference timeout occurs, the handler now falls back to default pass actions `{pid: [0, 0, 0]}` for that single turn without killing the worker process.
+  - Added automatic device conversion (`hidden_state.to(device)`) and dimension safety in `compute_heatmaps`, `predict_spatial_assignment`, and `predict_item_assignment`.
+- **Verification Metric**: Verified multi-environment execution under full 8-worker GPU load without worker kills; all 233 unit and integration tests passing.
+
 ### TASK-62: Scale Concurrent Collection Environments to 8 & Fix Games Counter
 - **Status**: `completed`
 - **Component**: `config.py`, `main.py`
