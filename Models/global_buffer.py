@@ -104,7 +104,22 @@ class GameplayBuffer:
             action_batch.append(clean_actions)
             value_batch.append(sample[2])
             reward_batch.append(sample[3])
-            policy_batch.append(sample[4])
+            policies = sample[4]
+            if isinstance(policies, (list, tuple)) and len(policies) > 0 and hasattr(policies[0], '__getitem__'):
+                from Models.action_conversion import action_3d_to_policy
+                clean_policies = []
+                for p in policies:
+                    if isinstance(p, np.ndarray) and p.shape == (config.ACTION_CONCAT_SIZE,):
+                        clean_policies.append(p)
+                    elif hasattr(p, '__getitem__') and len(p) == config.ACTION_CONCAT_SIZE:
+                        clean_policies.append(np.asarray(p, dtype=np.float32))
+                    elif hasattr(p, '__getitem__') and len(p) >= 3:
+                        clean_policies.append(action_3d_to_policy([int(p[0]), int(p[1]), int(p[2])]))
+                    else:
+                        clean_policies.append(np.zeros(config.ACTION_CONCAT_SIZE, dtype=np.float32))
+            else:
+                clean_policies = policies
+            policy_batch.append(clean_policies)
             if len(sample) >= 7:
                 target_obs_batch.append(sample[5])
                 bootstrap_depth_batch.append(sample[6])

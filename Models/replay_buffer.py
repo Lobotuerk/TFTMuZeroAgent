@@ -35,12 +35,9 @@ class ReplayBuffer:
             clean_action = [int(action[0]), int(action[1]), int(action[2])]
         else:
             clean_action = [0, 0, 0]
-        if policy is None and self.global_buffer is not None:
-            converter = getattr(self.global_buffer, 'action_to_policy', None)
-            if converter is not None:
-                from Models.action_conversion import is_3d_action
-                if is_3d_action(clean_action):
-                    policy = converter(clean_action)
+        if policy is None:
+            from Models.action_conversion import action_3d_to_policy
+            policy = action_3d_to_policy(clean_action)
         self.observations.append(observation)
         self.actions.append(clean_action)
         self.values.append(value)
