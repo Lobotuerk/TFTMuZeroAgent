@@ -608,7 +608,7 @@ async def local_mode(args):
 
     duration = getattr(args, "duration", 0)
     eval_interval = getattr(args, "eval_interval", 600)
-    games_completed = 0
+    # games_completed was restored from training_metadata.json; preserve cumulative count
     loss_history = []
     action_latencies = []
 
