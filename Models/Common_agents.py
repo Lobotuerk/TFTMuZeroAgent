@@ -476,8 +476,7 @@ class BuyingAgent(BaseAgent):
         if shop_priorities:
             shop_priorities.sort(key=lambda x: x[0])  # Sort by cost, cheapest first
             cost, shop_index, champ_name = shop_priorities[0]
-            champ_id = self._get_champion_id(champ_name.replace("_c", ""))
-            return [2, champ_id, 0]  # action_type=2 for buy
+            return [2, shop_index, 0]  # action_type=2 for buy with direct shop slot index (0..4)
         
         # Sell units not in our buying list
         board = get_board_units_from_observation(obs)
@@ -643,10 +642,9 @@ class RerollAgent(BuyingAgent):
         gold = extract_field_from_observation(obs, 'gold')
         units_in_shop = get_shop_units_from_observation(obs)
         
-        for champ in units_in_shop:
+        for i, champ in enumerate(units_in_shop):
             if champ in self.units_to_buy and gold >= 5:
-                action = [2, self._get_champion_id(champ.replace("_c", "")), 0]
-                return action
+                return [2, i, 0]
         
         level = extract_field_from_observation(obs, 'level')
         if gold > 30.0 and level <= 6:
@@ -670,9 +668,7 @@ class FastLevelAgent(BaseAgent):
             
         units_in_shop = get_shop_units_from_observation(obs)
         if gold > 60.0 and len(units_in_shop) > 0 and units_in_shop[0] != " ":
-            champ = units_in_shop[0]
-            champ_id = self._get_champion_id(champ.replace("_c", ""))
-            return [2, champ_id, 0]
+            return [2, 0, 0]
             
         if gold > 70.0 and level >= 7:
             return [4, 0, 0]
