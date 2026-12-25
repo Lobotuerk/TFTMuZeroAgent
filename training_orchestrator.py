@@ -281,7 +281,7 @@ class _GameWorker:
                 actions_task = agent_manager.get_actions(
                     observations, float_rewards, terminated, game_id=game_id
                 )
-                actions = await asyncio.wait_for(actions_task, timeout=30.0)
+                actions = await asyncio.wait_for(actions_task, timeout=120.0)
                 if self.profiling:
                     self.profiling.record_inference(time.time() - t0_prof)
                 if self.metrics_collector:
@@ -541,18 +541,18 @@ class _MultiProcessEnvManager:
                             observations, rewards, terminated,
                             game_id=cur_game_id,
                         ),
-                        timeout=30.0
+                        timeout=120.0
                     )
                     if self.metrics_collector:
                         self.metrics_collector.record("mp_inference_wait", time.perf_counter() - t0)
                     conn.send(('actions', actions))
                 except Exception as e:
-                    print(f"[MPEnv {env_id}] inference error: {e}")
+                    print(f"[MPEnv {env_id}] inference warning ({e}), falling back to pass actions")
+                    default_actions = {pid: [0, 0, 0] for pid in observations}
                     try:
-                        conn.send(('stop', None))
+                        conn.send(('actions', default_actions))
                     except Exception:
-                        pass
-                    break
+                        break
 
             elif msg[0] == 'done':
                 scores = msg[1]

@@ -403,6 +403,11 @@ class PredNetwork(torch.nn.Module):
 
     def compute_heatmaps(self, hidden_state: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """Compute 2D spatial [batch, 37, 28] and item [batch, 10, 37] heatmap logits with gradients."""
+        device = next(self.parameters()).device
+        if not isinstance(hidden_state, torch.Tensor):
+            hidden_state = torch.tensor(hidden_state, dtype=torch.float32, device=device)
+        else:
+            hidden_state = hidden_state.to(device)
         if hidden_state.dim() == 1:
             hidden_state = hidden_state.unsqueeze(0)
         x = self.relu(self.dense1(hidden_state))
@@ -416,6 +421,11 @@ class PredNetwork(torch.nn.Module):
 
     def predict_spatial_assignment(self, hidden_state: torch.Tensor, active_slots: List[int], max_units: int, noise_temperature: float = 0.0) -> Dict[int, int]:
         """AlphaStar Case B: Compute learned 2D heatmap scores with optional Gumbel exploration noise."""
+        device = next(self.parameters()).device
+        if not isinstance(hidden_state, torch.Tensor):
+            hidden_state = torch.tensor(hidden_state, dtype=torch.float32, device=device)
+        else:
+            hidden_state = hidden_state.to(device)
         if hidden_state.dim() == 1:
             hidden_state = hidden_state.unsqueeze(0)
         with torch.no_grad():
@@ -452,6 +462,11 @@ class PredNetwork(torch.nn.Module):
 
     def predict_item_assignment(self, hidden_state: torch.Tensor, active_item_slots: List[int], active_champ_slots: List[int], noise_temperature: float = 0.0) -> List[Tuple[int, int]]:
         """AlphaStar Case B: Compute learned 2D item heatmap scores with optional Gumbel exploration noise."""
+        device = next(self.parameters()).device
+        if not isinstance(hidden_state, torch.Tensor):
+            hidden_state = torch.tensor(hidden_state, dtype=torch.float32, device=device)
+        else:
+            hidden_state = hidden_state.to(device)
         if hidden_state.dim() == 1:
             hidden_state = hidden_state.unsqueeze(0)
         with torch.no_grad():
