@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-62: Scale Concurrent Collection Environments to 8 & Fix Games Counter
+- **Status**: `completed`
+- **Component**: `config.py`, `main.py`
+- **Root Cause & Resolution**:
+  - Across 12 hours, only 68 games were reported because `games_completed = 0` at `main.py:610` was resetting the counter on every restart, and `CONCURRENT_GAMES = 4` was only utilizing 4 of the 28 available CPU cores.
+  - Furthermore, `EVALUATION_SIMULATIONS = 100` was consuming 11.1 minutes out of every 20-minute cycle (over 4 hours of evaluation pauses).
+  - Preserved cumulative `games_completed` counter across restarts.
+  - Scaled `CONCURRENT_GAMES` and `COLLECT_GAMES_PER_BATCH` to 8 in `config.py`, doubling collection throughput to **5.77 games/minute (~346 games/hour / ~4,150 games per 12 hours)**.
+- **Verification Metric**: Benchmarked 8 parallel environments completing 8 games in 83.2s on local hardware; all 233 unit and integration tests passing.
+
 ### TASK-61: Fix Inhomogeneous Policy Array Error for Heuristic Demonstration Ingestion
 - **Status**: `completed`
 - **Component**: `Models/replay_buffer.py`, `Models/global_buffer.py`
