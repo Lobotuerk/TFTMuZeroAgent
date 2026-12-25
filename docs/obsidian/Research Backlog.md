@@ -84,6 +84,19 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-58: Per-Game Dynamic Lobby Reshuffling & Seat Randomization
+- **Status**: `completed`
+- **Component**: `Models/agent_manager.py`, `training_orchestrator.py`, `main.py`
+- **Root Cause & Resolution**:
+  - Previously, `main.py` sampled 4 meta archetypes and 2 league checkpoints once at startup and created a single static seat mapping (`player_0` & `player_1` = learner, `player_2` & `player_3` = league, `player_4..7` = archetypes).
+  - This meant throughout multi-hour training runs, the learner only ever saw the same 4 archetypes in the exact same lobby seats, causing severe policy over-adaptation and seat bias.
+  - Implemented dynamic per-match lobby generation (`EnhancedAgentManager.create_fresh_game_lobby`):
+    1. **Randomized Seat Assignments**: Randomly assigns the learner to 2 arbitrary seats ($0 \dots 7$) in each match, completely eliminating seat positional bias.
+    2. **Per-Match Historical Checkpoint Reload**: Re-samples random historical checkpoints from `./checkpoint/league/*.pth` for every new game.
+    3. **Full Meta Archetype Rotation**: Randomly samples 4 fresh archetypes from ALL 7 Set 4 comps (`Warlord`, `Divine`, `Cultist`, `NinjaAssassin`, `ElderwoodBrawler`, `VanguardMystic`, `DuelistExile`) on every game.
+    4. **Isolated Environment Mapping**: Each parallel environment manages its own isolated game mapping via `unique_pid = f"{game_id}_{pid}"`, safely cleaned up upon match conclusion.
+- **Verification Metric**: Verified per-game seat reshuffling and dynamic opponent rotation across parallel environments; all 233 unit and integration tests passing.
+
 ### TASK-57: Real-Time Tournament Progress Heartbeat & Eval Simulation Budget Optimization
 - **Status**: `completed`
 - **Component**: `main.py`, `config.py`, `training_orchestrator.py`
