@@ -432,7 +432,8 @@ class _MultiProcessEnvManager:
 
     async def run_continuously(self,
                                agent_manager: EnhancedAgentManager,
-                               on_game_done: Optional[Callable] = None) -> None:
+                               on_game_done: Optional[Callable] = None,
+                               lobby_factory: Optional[Callable] = None) -> None:
         """Run games back-to-back, spawning a new one as soon as one finishes."""
         self._start_workers()
         self._tasks.clear()
@@ -440,7 +441,7 @@ class _MultiProcessEnvManager:
         env_tasks = []
         for env_id, (proc, conn) in self._processes.items():
             t = asyncio.create_task(
-                self._handle_env(env_id, conn, agent_manager, on_game_done)
+                self._handle_env(env_id, conn, agent_manager, on_game_done, lobby_factory)
             )
             self._tasks[env_id] = t
             env_tasks.append(t)
@@ -499,9 +500,14 @@ class _MultiProcessEnvManager:
                           env_id: int,
                           conn: mp.connection.Connection,
                           agent_manager: EnhancedAgentManager,
-                          on_game_done: Optional[Callable] = None) -> None:
+                          on_game_done: Optional[Callable] = None,
+                          lobby_factory: Optional[Callable] = None) -> None:
         """Continuously handle messages from env_id (collection mode)."""
+        games_done = 0
         game_start_time = time.time()
+        cur_game_id = f"env_{env_id}_{games_done}"
+        if lobby_factory:
+            lobby_factory(cur_game_id)
 
         while self.should_continue:
             try:
@@ -533,7 +539,7 @@ class _MultiProcessEnvManager:
                     actions = await asyncio.wait_for(
                         agent_manager.get_actions(
                             observations, rewards, terminated,
-                            game_id=f"env_{env_id}",
+                            game_id=cur_game_id,
                         ),
                         timeout=30.0
                     )
@@ -562,13 +568,13 @@ class _MultiProcessEnvManager:
                 try:
                     t0 = time.perf_counter()
                     await agent_manager.flush_all_buffers(
-                        final_values=scores, game_id=f"env_{env_id}",
+                        final_values=scores, game_id=cur_game_id,
                     )
                     if self.metrics_collector:
                         self.metrics_collector.record("mp_flush_buffers", time.perf_counter() - t0)
                     if on_game_done:
                         result = GameResult(
-                            game_id=f"env_{env_id}_game",
+                            game_id=f"{cur_game_id}_game",
                             placements={},
                             scores=scores,
                             duration=game_duration,
@@ -577,6 +583,11 @@ class _MultiProcessEnvManager:
                         await on_game_done(result)
                 except Exception as e:
                     print(f"[MPEnv {env_id}] flush error: {e}")
+
+                games_done += 1
+                cur_game_id = f"env_{env_id}_{games_done}"
+                if lobby_factory:
+                    lobby_factory(cur_game_id)
 
                 # Asynchronous continuous streaming: restart worker immediately for next game
                 if self.should_continue and self.should_spawn:

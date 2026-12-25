@@ -389,6 +389,48 @@ class EnhancedAgentManager:
     def get_player_agent_mapping(self) -> Dict[str, Any]:
         return self.player_to_agent.copy()
 
+    def create_fresh_game_lobby(self, game_id: str, learner: Any, league_agents: List[Any], learner_count: int = 2) -> Dict[str, Any]:
+        """AlphaStar PFSP: Dynamically create an independent, seat-randomized 8-player lobby for a single match."""
+        from Models.Common_agents import get_random_meta_archetype_agents
+        import random
+        # 1. Randomize seats
+        seats = [f"player_{i}" for i in range(config.NUM_PLAYERS)]
+        random.shuffle(seats)
+
+        mapping = {}
+        assigned = 0
+        for _ in range(learner_count):
+            mapping[seats[assigned]] = learner
+            assigned += 1
+
+        for la in league_agents:
+            if assigned < config.NUM_PLAYERS:
+                mapping[seats[assigned]] = la
+                assigned += 1
+
+        needed = config.NUM_PLAYERS - assigned
+        archetypes = get_random_meta_archetype_agents(needed)
+        for arch in archetypes:
+            mapping[seats[assigned]] = arch
+            assigned += 1
+
+        for pid, agent_instance in mapping.items():
+            if agent_instance not in self.agents:
+                self.agents[agent_instance] = agent_instance
+                self.batch_processor.register_agent(agent_instance, agent_instance)
+            unique_pid = f"{game_id}_{pid}" if game_id else pid
+            self.player_to_agent[unique_pid] = agent_instance
+
+        return mapping
+
+    def clear_game_lobby(self, game_id: str):
+        """Clean up game-specific mapping when match concludes."""
+        if game_id:
+            prefix = f"{game_id}_"
+            keys_to_del = [k for k in self.player_to_agent if k.startswith(prefix)]
+            for k in keys_to_del:
+                del self.player_to_agent[k]
+
     def setup_agents(self, agent_configs: List[Tuple[Any, int]]):
         player_counter = 0
         for agent_instance, count in agent_configs:
@@ -419,11 +461,11 @@ class EnhancedAgentManager:
         tasks = []
         player_ids = []
         for player_id, obs in observations.items():
-            agent_type = self.player_to_agent.get(player_id)
+            unique_pid = f"{game_id}_{player_id}" if game_id else player_id
+            agent_type = self.player_to_agent.get(unique_pid) or self.player_to_agent.get(player_id)
             if agent_type is None:
                 continue
             mask = obs.get('action_mask', np.ones(sum(config.ACTION_DIM), dtype=bool))
-            unique_pid = f"{game_id}_{player_id}" if game_id else player_id
             agent_instance = self.agents.get(agent_type)
             if agent_instance is not None and not hasattr(agent_instance, 'model'):
                 flat_obs = self.batch_processor._obs_to_flat(obs['tensor'])
@@ -472,6 +514,9 @@ class EnhancedAgentManager:
                     await agent.replay_buffer.move_buffer_to_global_async(final_value)
                 else:
                     agent.replay_buffer.move_buffer_to_global(final_value)
+
+        if game_id:
+            self.clear_game_lobby(game_id)
 
     def shutdown(self):
         self.batch_processor.shutdown()

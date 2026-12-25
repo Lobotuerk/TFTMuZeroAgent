@@ -633,14 +633,23 @@ async def local_mode(args):
         except Exception:
             pass
 
-    print(f"[Local] Starting continuous streaming collection & training loop...", flush=True)
+    print(f"[Local] Starting continuous streaming collection & training loop (per-game lobby reshuffling)...", flush=True)
 
     async def _on_game_done(result):
         nonlocal games_completed
         games_completed += 1
 
+    def _create_lobby(game_id: str):
+        _refresh_league_opponents()
+        orch.agent_manager.create_fresh_game_lobby(
+            game_id=game_id,
+            learner=orch.current_model,
+            league_agents=[league_agent_1, league_agent_2],
+            learner_count=2,
+        )
+
     collector_task = asyncio.create_task(
-        orch.env_manager.run_continuously(orch.agent_manager, on_game_done=_on_game_done)
+        orch.env_manager.run_continuously(orch.agent_manager, on_game_done=_on_game_done, lobby_factory=_create_lobby)
     )
 
     try:
