@@ -84,6 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-61: Fix Inhomogeneous Policy Array Error for Heuristic Demonstration Ingestion
+- **Status**: `completed`
+- **Component**: `Models/replay_buffer.py`, `Models/global_buffer.py`
+- **Root Cause & Resolution**:
+  - When meta archetypes (`CultistAgent`, `DuelistExileAgent`, etc.) were configured with `save_data=True` to ingest 1st-place Master-tier demonstrations, their step actions (`[type, t1, t2]`) had `policy=None` because heuristic agents do not run MCTS.
+  - In `replay_buffer.py`, `store_step()` fell back to `None` if `action_to_policy` was not provided, causing `sample[4]` (policy) to be a mix of 81-dim float32 arrays and `None`.
+  - When `global_buffer._format_batch()` executed `np.array(policy_batch)`, NumPy raised `ValueError: setting an array element with a sequence. The requested array has an inhomogeneous shape after 2 dimensions.`
+  - In `replay_buffer.py:store_step()`, if `policy is None`, it now automatically converts the 3D action into its exact canonical 81-dimensional one-hot target vector via `action_3d_to_policy(clean_action)`.
+  - In `global_buffer.py:_format_batch()`, every policy vector in the unroll sequence is strictly verified and cast to `(81,)` float32, guaranteeing uniform `(batch_size, unroll_steps, 81)` batch arrays.
+- **Verification Metric**: Verified replay buffer sampling with batch size 128 produces exact `(128, 25, 81)` numpy array without inhomogeneous errors; all 233 unit and integration tests passing.
+
 ### TASK-60: Meta Archetype Trajectory Ingestion & Epsilon Prior Floor
 - **Status**: `completed`
 - **Component**: `Models/agent_manager.py`, `Models/tft_mcts.py`, `main.py`
