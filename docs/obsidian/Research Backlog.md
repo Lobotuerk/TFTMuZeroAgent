@@ -84,6 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-66: Frontline Tank & Backline DPS Heuristic Auto-Positioning
+- **Status**: `completed`
+- **Component**: `TFTSet4Gym/tft_set4_gym/player.py`
+- **Resolution**:
+  - In `Player.auto_position_board()`, when `spatial_assignment` is `None` (used by heuristic meta rule agents and pre-combat auto-deployment), units were previously placed in arbitrary order from top-left $(x=0, y=0)$. This often placed fragile 500 HP ranged carries on the front line and 2000 HP tanks on the back row.
+  - Implemented tactical frontline / backline heuristic positioning:
+    1. **Frontline Tanks & Bruisers** (`range <= 2` and not Assassin/Shade): Prioritize **Row 0 and Row 1**, centered from columns $[3, 2, 4, 1, 5, 0, 6]$ to absorb enemy aggro.
+    2. **Backline DPS Carries & Assassins** (`range >= 3` or Assassin/Shade): Prioritize **Row 3 and Row 2**, cornered and edged from columns $[0, 6, 1, 5, 2, 4, 3]$ for maximum protection behind tanks.
+    3. **Learning Agents**: Continue using their neural `SpatialHeatmapHead` with Gumbel noise exploration during training and advantage policy gradients.
+- **Verification Metric**: Verified in unit tests that tanks (Garen, Maokai) are strictly deployed to Row 0 while carries (Ashe, Jhin) are deployed to Row 3; all 233 unit and integration tests passing.
+
 ### TASK-65: Prune Atomic Level [5, 0, 0] & Align Logical Agents to Macro Level [5, 2, 0]
 - **Status**: `completed`
 - **Component**: `Models/tft_mcts.py`, `Models/Common_agents.py`, `tests/test_masking_comprehensive.py`
