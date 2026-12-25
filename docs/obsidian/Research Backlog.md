@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-64: Shop Slot Action Index Alignment (0..4) & Combat Auto-Deployment
+- **Status**: `completed`
+- **Component**: `Models/Common_agents.py`, `TFTSet4Gym/tft_set4_gym/tft_simulator.py`
+- **Root Cause & Resolution**:
+  - In `Models/Common_agents.py`, `BuyingAgent._select_action_impl` was returning `[2, champ_id, 0]` with champion IDs ($0 \dots 57$) instead of the direct shop slot index ($0 \dots 4$).
+  - When converted to policy target vectors for neural network training, Target 1 placed probability mass on index 37 (clamped), starving shop slots $0 \dots 4$ of buy probabilities. MCTS saw near-zero priors for buy slots and bought almost no champions (only 4 buys in an entire game), then dumped all gold into EXP, reaching Level 8 with an empty board and getting eliminated in 7th place.
+  - Aligned `BuyingAgent` to return `[2, shop_index, 0]` ($0 \dots 4$), directly matching MCTS and action space contracts.
+  - Furthermore, in `tft_simulator.py`, added auto-deployment check right before `game_round.play_game_round()` so that any player holding bench units while having open board capacity automatically deploys them to the board before combat begins.
+- **Verification Metric**: Verified in tournament match that MuZero achieved **#4 (Top-Half finish, Score: 75)**, beating Cultist, Vanguard-Mystic, Duelist, and League1; all 233 unit and integration tests passing.
+
 ### TASK-63: Resilient IPC Inference Timeout & Device-Safe Heatmap Tensors
 - **Status**: `completed`
 - **Component**: `training_orchestrator.py`, `Models/MuZero_torch_model.py`
