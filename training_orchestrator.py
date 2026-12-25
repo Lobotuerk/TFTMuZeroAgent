@@ -255,6 +255,8 @@ class _GameWorker:
                        record_trajectory_path: Optional[str] = None) -> GameResult:
         """Run a single game end-to-end and return the result."""
         try:
+            self.is_running = True
+            self.current_round = 1
             game_id = f"worker_{self.worker_id}_game_{self.games_completed}"
             start_time = time.time()
             round_start_time = time.time()
@@ -321,6 +323,7 @@ class _GameWorker:
                                 if self.profiling:
                                     self.profiling.record_round(round_duration)
                                 last_round = current_round
+                                self.current_round = current_round
                                 round_start_time = time.time()
                 except Exception:
                     pass
@@ -357,6 +360,7 @@ class _GameWorker:
 
             duration = time.time() - start_time
             self.games_completed += 1
+            self.is_running = False
 
             if self.profiling:
                 self.profiling.record_game(duration)

@@ -724,7 +724,30 @@ async def local_mode(args):
                     )
                     for i, w in enumerate(eval_workers)
                 ]
-                eval_results = await asyncio.gather(*eval_tasks)
+
+                # Background heartbeat so user sees real-time tournament round progress
+                eval_done = False
+                async def _tournament_heartbeat():
+                    t0 = time.time()
+                    while not eval_done:
+                        await asyncio.sleep(15.0)
+                        if eval_done:
+                            break
+                        elapsed_s = time.time() - t0
+                        active_cnt = sum(1 for w in eval_workers if getattr(w, "is_running", True))
+                        round_strs = [f"G{i}:R{getattr(w, 'current_round', '?')}" for i, w in enumerate(eval_workers)]
+                        print(f"  [Tournament Progress {elapsed_s:.0f}s] Active games: {active_cnt}/4 | {', '.join(round_strs)}", flush=True)
+
+                heartbeat_task = asyncio.create_task(_tournament_heartbeat())
+                try:
+                    eval_results = await asyncio.gather(*eval_tasks)
+                finally:
+                    eval_done = True
+                    heartbeat_task.cancel()
+                    try:
+                        await heartbeat_task
+                    except asyncio.CancelledError:
+                        pass
 
                 muzero_placements = []
                 for er in eval_results:
