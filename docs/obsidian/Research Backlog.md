@@ -84,6 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-65: Prune Atomic Level [5, 0, 0] & Align Logical Agents to Macro Level [5, 2, 0]
+- **Status**: `completed`
+- **Component**: `Models/tft_mcts.py`, `Models/Common_agents.py`, `tests/test_masking_comprehensive.py`
+- **Resolution**:
+  - **Pruned Atomic Buy XP**: Removed `[5, 0, 0]` from `get_precreated_moves()` and prior calculations in `tft_mcts.py`. MCTS now exclusively levels up via macro next level (`[5, 1, 0]`) and macro interest (`[5, 2, 0]`), eliminating 14-step micro-leveling loops and tightening the search branching factor to 48 focused moves.
+  - **Logical Agent Leveling Alignment**: Updated `BuyingAgent`, `RerollAgent`, and `FastLevelAgent` in `Common_agents.py` from returning atomic `[5, 0, 0]` to returning macro level above 50g interest `[5, 2, 0]` in 1 step (`player.buy_exp_above_interest(threshold=50)`).
+  - **Replay Target Concordance**: Demonstration trajectories ingested into `GlobalBuffer` from winning meta bots now cleanly record `[5, 2, 0]` as the training target, teaching MuZero's policy head to level above 50g interest in a single step.
+- **Verification Metric**: Verified logical agents execute `[5, 2, 0]` and simulator buys all excess EXP above 50g in 1 step; all 233 unit and integration tests passing.
+
 ### TASK-64: Shop Slot Action Index Alignment (0..4) & Combat Auto-Deployment
 - **Status**: `completed`
 - **Component**: `Models/Common_agents.py`, `TFTSet4Gym/tft_set4_gym/tft_simulator.py`
