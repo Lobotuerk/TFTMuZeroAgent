@@ -84,6 +84,21 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-67: Logical Agents Execute Macro Move [1, 0, 0] & Item [6, 0, 0] for Heatmap Demonstration Learning
+- **Status**: `completed`
+- **Component**: `Models/Common_agents.py`
+- **Resolution**:
+  - Previously, logical heuristic agents (`CultistAgent`, `DuelistExileAgent`, etc.) never executed Macro Move `[1, 0, 0]` or Macro Item `[6, 0, 0]`. As a result, their demonstration trajectories had zero macro positioning or item actions, preventing the neural `SpatialHeatmapHead` and `ItemHeatmapHead` from learning tactical board layouts.
+  - Implemented `_generate_tactical_positioning_action` and `_generate_item_equipping_action` in `BuyingAgent`:
+    1. When bench has units or board has open capacity, logical agents now emit:
+       $$\text{Action} = [1, 0, 0, \; u_1, h_1, \; u_2, h_2, \dots]$$
+       deploying tanks to Row 0/1 and carries to Row 3/2.
+    2. When item bench has components, logical agents emit:
+       $$\text{Action} = [6, 0, 0, \; i_1, c_1, \; i_2, c_2, \dots]$$
+       equipping items onto active 2★/3★ carries.
+    3. Replay buffer records `[1, 0, 0]` and `[6, 0, 0]` on winning matches ($z = 1.0$), allowing `MuZero_torch_trainer.py` to train `SpatialHeatmapHead` and `ItemHeatmapHead` via UPGO advantage policy gradient directly from these master-tier tactical layouts.
+- **Verification Metric**: Verified logical agent produces `[1, 0, 0, 29, 21, 0, 3, 28, 2, 30, 4]` deploying tanks to front and carries to back; all 233 unit and integration tests passing.
+
 ### TASK-66: Frontline Tank & Backline DPS Heuristic Auto-Positioning
 - **Status**: `completed`
 - **Component**: `TFTSet4Gym/tft_set4_gym/player.py`
