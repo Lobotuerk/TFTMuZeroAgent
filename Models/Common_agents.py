@@ -499,8 +499,118 @@ class BuyingAgent(BaseAgent):
         for i, unit_name in enumerate(bench):
             if unit_name and unit_name != " " and unit_name not in self.units_to_buy:
                 return [3, 28+i, 0]
+
+        # Try macro item equipping if items exist on bench and board has units
+        item_move = self._generate_item_equipping_action(obs)
+        if item_move is not None:
+            return item_move
+
+        # Try tactical board positioning if bench has units or board has open capacity
+        has_bench_units = any(u and u != " " for u in bench)
+        if has_bench_units or len(board) < int(level):
+            tactical_move = self._generate_tactical_positioning_action(obs)
+            if tactical_move is not None:
+                return tactical_move
                 
         return [0, 0, 0]  # Default: do nothing
+
+    def _generate_tactical_positioning_action(self, obs):
+        """Generate macro Move [1, 0, 0, u1, h1, ...] placing tanks in front and carries in back."""
+        board = get_board_units_from_observation(obs)
+        bench = get_bench_units_from_observation(obs)
+        level_val = extract_field_from_observation(obs, 'level')
+        level = int(level_val) if level_val is not None else 5
+
+        from TFTSet4Gym.tft_set4_gym.stats import RANGE
+        assassins_shades = {'akali', 'diana', 'katarina', 'pyke', 'talon', 'evelynn', 'kayn', 'zed'}
+
+        # Collect all units with their current slot index
+        units = []
+        for u in board:
+            name = u.get("name", "").lower()
+            stars = int(u.get("stars", 1))
+            cost = COST.get(name, 1)
+            slot = u["pos_y"] * 7 + u["pos_x"]
+            units.append((slot, name, stars, cost))
+
+        for i, b_name in enumerate(bench):
+            if b_name and b_name != " ":
+                name = b_name.lower().replace("_c", "")
+                cost = COST.get(name, 1)
+                slot = 28 + i
+                units.append((slot, name, 1, cost))
+
+        if not units:
+            return None
+
+        # Sort units by priority: star level first, then cost
+        units.sort(key=lambda x: (x[2], x[3]), reverse=True)
+        to_deploy = units[:level]
+
+        occupied_hexes = set()
+        action = [1, 0, 0]
+
+        for slot, name, stars, cost in to_deploy:
+            rng = RANGE.get(name, 1)
+            is_front = (rng <= 2) and (name not in assassins_shades)
+            row_order = [0, 1, 2, 3] if is_front else [3, 2, 1, 0]
+            col_order = [3, 2, 4, 1, 5, 0, 6] if is_front else [0, 6, 1, 5, 2, 4, 3]
+
+            for y in row_order:
+                placed = False
+                for x in col_order:
+                    h = y * 7 + x
+                    if h not in occupied_hexes:
+                        occupied_hexes.add(h)
+                        action.extend([int(slot), int(h)])
+                        placed = True
+                        break
+                if placed:
+                    break
+
+        return action if len(action) > 3 else None
+
+    def _generate_item_equipping_action(self, obs):
+        """Generate macro Item [6, 0, 0, i1, c1, ...] placing items onto top carries."""
+        raw_obs = obs.get('tensor', obs) if isinstance(obs, dict) else obs
+        flat = np.asarray(raw_obs).flatten()
+        if flat.size < 4754:
+            return None
+
+        item_occ = np.any(flat[4514:4754].reshape(10, 24) != 0, axis=1)
+        active_items = [int(i) for i in np.flatnonzero(item_occ)]
+        if not active_items:
+            return None
+
+        board = get_board_units_from_observation(obs)
+        if not board:
+            return None
+
+        # Prioritize 2-star/3-star or high-cost carries
+        board_units = []
+        for u in board:
+            name = u.get("name", "").lower()
+            stars = int(u.get("stars", 1))
+            cost = COST.get(name, 1)
+            slot = u["pos_y"] * 7 + u["pos_x"]
+            board_units.append((slot, stars, cost))
+
+        board_units.sort(key=lambda x: (x[1], x[2]), reverse=True)
+
+        action = [6, 0, 0]
+        item_idx = 0
+        for slot, stars, cost in board_units:
+            # Put up to 3 items on each carry
+            items_for_this_unit = min(3, len(active_items) - item_idx)
+            for _ in range(items_for_this_unit):
+                action.extend([active_items[item_idx], slot])
+                item_idx += 1
+                if item_idx >= len(active_items):
+                    break
+            if item_idx >= len(active_items):
+                break
+
+        return action if len(action) > 3 else None
     
     def count_units_needed_for_three_star(self, unit_counts):
         """Calculate how many units are needed to reach 3-star (9 total units)."""
