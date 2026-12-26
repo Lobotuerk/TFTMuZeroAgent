@@ -238,8 +238,6 @@ class TFTState(MCTS_StateBase):
         self._bench_full = False
         self._gold = 0.0
         self._health = 100.0
-        self._my_champ_counts = {}
-        self._my_traits = {}
         if self.is_raw_observation and self.observation is not None:
             raw_t = self.observation.get('tensor') if isinstance(self.observation, dict) else self.observation
             if isinstance(raw_t, dict) and self.current_player in raw_t:
@@ -254,19 +252,6 @@ class TFTState(MCTS_StateBase):
                 self._bench_full = bool(np.all(bench_occ))
                 self._health = float(flat[4945])
                 self._gold = float(flat[4946])
-
-                # Extract living champions and traits on own board and bench
-                from collections import Counter
-                champs_list = []
-                for slot_arr in [flat[:3416].reshape(28, 122), flat[3416:4514].reshape(9, 122)]:
-                    for s_i in range(len(slot_arr)):
-                        if np.any(slot_arr[s_i] != 0):
-                            cid = int(round(slot_arr[s_i, 0]))
-                            cname = _ID_TO_CHAMP.get(cid)
-                            if cname and cname != ' ':
-                                champs_list.append(cname)
-                self._my_champ_counts = Counter(champs_list)
-                self._my_traits = Counter([t for c in champs_list for t in _ORIGIN_CLASS.get(c, [])])
 
                 # Exact per-slot shop affordability (card present, bench has room, gold >= cost)
                 self._shop_available = np.zeros(5, dtype=bool)
@@ -621,49 +606,17 @@ class TFTState(MCTS_StateBase):
 
             p_type = type_probs[a_type] if 0 <= a_type < dims[0] else 0.0
 
-            if a_type == 0:
-                # Pass: Suppress premature pass when holding excess gold above 50g interest
-                if self.is_raw_observation and self._gold >= 54.0 and self.level < 8:
-                    scores[i] = p_type * 0.2
-                else:
-                    scores[i] = p_type
-            elif a_type in (1, 4, 6):
-                # Move (Spatial Auto-Formation), Reroll, Item (Spatial Auto-Equip): single macro actions!
+            if a_type in (0, 1, 4, 6):
+                # Pass, Move (Spatial Auto-Formation), Reroll, Item (Spatial Auto-Equip): single macro actions!
                 scores[i] = p_type
             elif a_type == 5:
                 # Level Up: P(Level) * P(Mode | Level)
                 p_mode = level_probs[t1] if 1 <= t1 < 3 else 1.0
-                effective_p = p_type
-                if self.is_raw_observation and self._gold >= 54.0 and self.level < 8:
-                    effective_p = max(effective_p, 0.35)
-                    if t1 == 2:
-                        p_mode = max(p_mode, 0.60)
-                scores[i] = effective_p * p_mode
+                scores[i] = p_type * p_mode
             elif a_type == 2:
-                # Buy: Prior conditioned on Pair/Triple upgrade, Chosen identity, and Trait synergy!
+                # Buy: P(Buy) * P(ShopSlot | Buy)
                 p_shop = buy_probs[t1] if 0 <= t1 < 5 else 0.0
-                if self.is_raw_observation and 0 <= t1 < 5 and self._shop_occupied is not None and self._shop_occupied[t1]:
-                    flat = self.observation.get('tensor', self.observation) if isinstance(self.observation, dict) else self.observation
-                    flat = np.asarray(flat).flatten()
-                    shop_tensor = flat[4754:4914].reshape(5, 32)
-                    cid = int(round(shop_tensor[t1, 0]))
-                    cname = _ID_TO_CHAMP.get(cid)
-                    chosen_slot = int(flat[4914]) - 1 if flat[4914] >= 1.0 else -1
-                    affinity_mult = 1.0
-                    if cname and cname != ' ':
-                        count = self._my_champ_counts.get(cname, 0)
-                        if count >= 2:
-                            affinity_mult += 3.5  # Immediate 2-star or 3-star upgrade!
-                        elif count == 1:
-                            affinity_mult += 2.0  # Holding a pair!
-                        if t1 == chosen_slot:
-                            affinity_mult += 3.0  # Chosen champion power spike!
-                        for t in _ORIGIN_CLASS.get(cname, []):
-                            if self._my_traits.get(t, 0) >= 1:
-                                affinity_mult += 1.2  # Active trait synergy match!
-                    scores[i] = p_type * p_shop * affinity_mult
-                else:
-                    scores[i] = p_type * p_shop
+                scores[i] = p_type * p_shop
             elif a_type == 3:
                 # Sell: P(Sell) * P(UnitSlot | Sell)
                 p_unit = unit_probs[t1] if 0 <= t1 < dims[1] else 0.0
