@@ -369,6 +369,27 @@ class TFTState(MCTS_StateBase):
     def _create_default_mask(self) -> np.ndarray:
         return np.ones((sum(config.ACTION_DIM),), dtype=bool)
 
+    def _get_lowest_priority_bench_slot(self) -> int:
+        """Identify lowest-priority 1-star, lowest-cost bench unit to sell when bench is full."""
+        if not self.is_raw_observation or self.observation is None:
+            return 28
+        raw_t = self.observation.get('tensor', self.observation) if isinstance(self.observation, dict) else self.observation
+        flat = np.asarray(raw_t).flatten()
+        if flat.size < 4514:
+            return 28
+        bench_arr = flat[3416:4514].reshape(9, 122)
+        candidates = []
+        for i in range(9):
+            if np.any(bench_arr[i] != 0):
+                cid = int(round(bench_arr[i, 0]))
+                star = int(round(bench_arr[i, 120]))
+                cost = _CHAMP_COST_TABLE[cid] if 0 <= cid < len(_CHAMP_COST_TABLE) else 1
+                candidates.append((28 + i, star, cost))
+        if not candidates:
+            return 28
+        candidates.sort(key=lambda x: (x[1], x[2]))
+        return candidates[0][0]
+
     def actions_to_try(self) -> List[TFTMove]:
         """Generate legal moves from current state, filtered by action mask using vectorized indexing."""
         all_moves, moves_arr = get_precreated_moves_and_array(self.current_player)
@@ -420,7 +441,6 @@ class TFTState(MCTS_StateBase):
             sell_valid = is_sell & t1_mask[t1s]
 
         # 3. Level validation:
-        # [5, 0, 0] (buy 4xp): needs gold >= 4
         # [5, 1, 0] (macro next level): needs gold >= 4
         # [5, 2, 0] (macro above 50g): needs gold >= 54
         level_mode_valid = np.ones(len(moves_arr), dtype=bool)
