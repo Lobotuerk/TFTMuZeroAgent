@@ -84,6 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-68: PCR Simulation Budget Alignment with Action Branching Factor
+- **Status**: `completed`
+- **Component**: `config.py`
+- **Root Cause & Resolution**:
+  - In `config.py`, `PCR_FAST_SIMULATIONS = 4` was used on 75% of collection turns.
+  - In `TFTState`, there are typically 10 to 14 legal moves at the root. C++ MCTS sorts untried actions by neural network prior probability and expands them one by one.
+  - With `max_iter = 4`, MCTS stopped search after expanding only 4 moves. The remaining 6 to 10 moves (including Level Up `[5, 1, 0]`, Macro Interest `[5, 2, 0]`, and Item `[6, 0, 0]`) were **physically never expanded at the root**, receiving 0 visits on 75% of all turns.
+  - This created a self-reinforcing death spiral: untried moves received 0 visits, `target_policy` had 0 probability, and cross-entropy pushed their neural network logits to $-7.0$ (0.07%).
+  - Increased `PCR_FAST_SIMULATIONS` from 4 to 16 and `PCR_FULL_SIMULATIONS` from 32 to 48. At 16 simulations, all 10–14 legal moves are guaranteed to be expanded at the root and evaluated by the value head.
+- **Verification Metric**: Verified in Python that with `max_iter=16`, all legal moves including Level Up receive visits and enter `target_policy`; all 233 unit and integration tests passing.
+
 ### TASK-67: Logical Agents Execute Macro Move [1, 0, 0] & Item [6, 0, 0] for Heatmap Demonstration Learning
 - **Status**: `completed`
 - **Component**: `Models/Common_agents.py`
