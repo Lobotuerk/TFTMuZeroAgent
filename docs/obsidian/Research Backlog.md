@@ -84,6 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-69: Once-Per-Turn Macro Move and Item Action Masking
+- **Status**: `completed`
+- **Component**: `TFTSet4Gym/tft_set4_gym/observation_builder.py`, `step_function.py`, `tft_simulator.py`
+- **Root Cause & Resolution**:
+  - In replay `tournament_step_62804`, MuZero was observed executing Macro Move `[1, 0, 0]` 72 consecutive times in a row. Because positioning costs 0 gold, MCTS evaluated `next_state` with identical gold/health assets, repeatedly picking `[1, 0, 0]` and wasting planning turns on redundant repositioning no-ops.
+  - In `step_function.py`, executing `[1, 0, 0]` now sets `player.moved_this_turn = True`, and `[6, 0, 0]` sets `player.itemed_this_turn = True`.
+  - In `observation_builder.py`, `action_mask[1]` and `action_mask[6]` are zeroed out as soon as they have been executed once in the current planning turn.
+  - In `tft_simulator.py`, flags reset at the start of each new round (`self.actions_taken == 0`).
+  - The agent now executes positioning and item equipping once per turn, forcing remaining actions to buy cards, level up, or pass.
+- **Verification Metric**: Verified in unit tests that `action_mask[1]` drops to 0 after executing Move `[1, 0, 0]`; all 233 unit and integration tests passing.
+
 ### TASK-68: PCR Simulation Budget Alignment with Action Branching Factor
 - **Status**: `completed`
 - **Component**: `config.py`
