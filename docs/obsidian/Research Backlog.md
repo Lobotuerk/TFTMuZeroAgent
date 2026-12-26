@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-75: Pure AlphaZero MCTS Action & Prior Contract (Zero Heuristic Interventions)
+- **Status**: `completed`
+- **Component**: `Models/tft_mcts.py`
+- **Resolution**:
+  - Reverted all remaining artificial heuristic restrictions in `TFTState.actions_to_try()` and `_compute_priors()`.
+  - Removed manual reroll gold gating (`gold >= 50`). Reroll legality is governed purely by gym `action_mask[4]` (`gold >= 2`).
+  - Removed manual bench-sell target consolidation. All occupied slots remain natively sellable per gym contract.
+  - Priors and visit counts are now 100% determined by the neural network's learned policy and value heads interacting with rich per-slot shop observation features ($32$ semantic features per card).
+- **Verification Metric**: Verified pure MCTS contract execution; all 232 unit and integration tests passing.
+
 ### TASK-74: Scale Training BATCH_SIZE to 256 for Variance Reduction
 - **Status**: `completed`
 - **Component**: `config.py`
