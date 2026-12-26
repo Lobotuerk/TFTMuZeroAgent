@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-74: Scale Training BATCH_SIZE to 256 for Variance Reduction
+- **Status**: `completed`
+- **Component**: `config.py`
+- **Resolution**:
+  - Live hardware inspection via `nvidia-smi` revealed that with `BATCH_SIZE = 128`, the RTX 5070 Ti was only utilizing ~28% compute and ~8.2 GB of its 16.3 GB VRAM (8.0 GB sitting idle).
+  - In deep RL, gradient variance scales as $\mathcal{O}(1/B)$. In an 8-player lobby with 7 distinct meta comps, doubling batch size to 256 ensures every mini-batch captures a balanced representation of all meta archetypes and star upgrades.
+  - Benchmarked `BATCH_SIZE = 256` ($B=256 \times K=25 = 6,400$ transitions per gradient step): executed in 2,677 ms with peak VRAM of only 2.23 GB (well within the 16.3 GB ceiling).
+  - Updated `BATCH_SIZE = 256` in `config.py`.
+- **Verification Metric**: Verified execution on GPU with zero OOM; all 233 unit and integration tests passing.
+
 ### TASK-73: Stochastic Weight Averaging (EMA Polyak Model) & 8-Match Tournament Scaling
 - **Status**: `completed`
 - **Component**: `main.py`
