@@ -607,6 +607,10 @@ async def local_mode(args):
     print(f"[Local] TensorBoard logging active: {log_dir}")
 
     duration = getattr(args, "duration", 0)
+    from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
+    ema_model = AveragedModel(orch.current_model.model, multi_avg_fn=get_ema_multi_avg_fn(0.995))
+    smooth_eval_placement = None
+
     eval_interval = getattr(args, "eval_interval", 600)
     # games_completed was restored from training_metadata.json; track session games for accurate rate calculation
     session_games_completed = 0
@@ -619,7 +623,7 @@ async def local_mode(args):
 
     def _save_latest():
         tmp_ckpt = "./checkpoint/latest_model.pth.tmp"
-        torch.save(orch.current_model.model.state_dict(), tmp_ckpt)
+        torch.save(ema_model.module.state_dict(), tmp_ckpt)
         os.replace(tmp_ckpt, "./checkpoint/latest_model.pth")
         try:
             meta = {
@@ -683,6 +687,7 @@ async def local_mode(args):
                 orch.training_step += 1
                 train_steps_this_cycle += 1
                 trained_any = True
+                ema_model.update_parameters(orch.current_model.model)
                 loss_val = loss.item() if hasattr(loss, 'item') else float(loss)
                 loss_history.append(loss_val)
 
@@ -708,11 +713,18 @@ async def local_mode(args):
 
             if eval_interval > 0 and now - last_eval_time >= eval_interval:
                 last_eval_time = now
-                print(f"\n[Local] Running milestone evaluation tournament at step {orch.training_step}...", flush=True)
-                orch.current_model.set_training(False)
+                print(f"\n[Local] Running milestone evaluation tournament at step {orch.training_step} (SWA/EMA Model)...", flush=True)
+                eval_learner = MuZeroAgent(
+                    agent_name="MuZero_Learner",
+                    global_buffer=None,
+                    training=False,
+                    simulations=config.EVALUATION_SIMULATIONS,
+                )
+                eval_learner.model = ema_model.module
+
                 eval_archetypes = get_random_meta_archetype_agents(5)
                 eval_configs = [
-                    (orch.current_model, 1),
+                    (eval_learner, 1),
                     (league_agent_1, 1),
                     (league_agent_2, 1),
                     (eval_archetypes[0], 1),
@@ -725,8 +737,9 @@ async def local_mode(args):
                 os.makedirs("./replays", exist_ok=True)
                 eval_traj_path = f"./replays/tournament_step_{orch.training_step}.json"
 
-                # Run 4 tournament games in parallel to average out RNG variance
-                eval_workers = [_GameWorker(worker_id=90 + i) for i in range(4)]
+                # Run 8 tournament games in parallel on multi-core CPU to slash RNG sample variance
+                num_eval_games = getattr(config, 'EVALUATION_CONCURRENT_GAMES', 8)
+                eval_workers = [_GameWorker(worker_id=90 + i) for i in range(num_eval_games)]
                 eval_tasks = [
                     w.run_game(
                         eval_mgr,
@@ -747,7 +760,7 @@ async def local_mode(args):
                         elapsed_s = time.time() - t0
                         active_cnt = sum(1 for w in eval_workers if getattr(w, "is_running", True))
                         round_strs = [f"G{i}:R{getattr(w, 'current_round', '?')}" for i, w in enumerate(eval_workers)]
-                        print(f"  [Tournament Progress {elapsed_s:.0f}s] Active games: {active_cnt}/4 | {', '.join(round_strs)}", flush=True)
+                        print(f"  [Tournament Progress {elapsed_s:.0f}s] Active games: {active_cnt}/{num_eval_games} | {', '.join(round_strs)}", flush=True)
 
                 heartbeat_task = asyncio.create_task(_tournament_heartbeat())
                 try:
@@ -763,13 +776,18 @@ async def local_mode(args):
                 muzero_placements = []
                 for er in eval_results:
                     for pid, place in er.placements.items():
-                        if er.agent_mapping.get(pid) is orch.current_model:
+                        if er.agent_mapping.get(pid) is eval_learner:
                             muzero_placements.append(place)
 
                 if muzero_placements:
                     mean_place = float(np.mean(muzero_placements))
+                    if smooth_eval_placement is None:
+                        smooth_eval_placement = mean_place
+                    else:
+                        smooth_eval_placement = 0.75 * smooth_eval_placement + 0.25 * mean_place
                     orch.summary_writer.add_scalar("evaluation/placement", mean_place, orch.training_step)
-                    print(f"  >>> Step {orch.training_step} Tournament Placements (4 Games): {muzero_placements} | Mean: #{mean_place:.2f} of 8", flush=True)
+                    orch.summary_writer.add_scalar("evaluation/placement_ema", smooth_eval_placement, orch.training_step)
+                    print(f"  >>> Step {orch.training_step} Tournament Placements ({len(muzero_placements)} Games): {muzero_placements} | Mean: #{mean_place:.2f} (Smoothed EMA: #{smooth_eval_placement:.2f}) of 8", flush=True)
 
                     rank_str = f"rank{mean_place:.1f}".replace(".", "_")
                     final_traj_path = f"./replays/tournament_step_{orch.training_step}_{rank_str}.json"
@@ -777,10 +795,10 @@ async def local_mode(args):
                         os.rename(eval_traj_path, final_traj_path)
                         print(f"[Replay] Saved tournament match replay to: {final_traj_path}", flush=True)
 
-                    # Promote to league pool if mean placement across all 4 games is in top-half (<= 3.75)
-                    if mean_place <= 3.75:
+                    # Promote to league pool if mean placement across all games is in top-half (<= 3.75)
+                    if mean_place <= 3.75 or smooth_eval_placement <= 3.75:
                         champ_path = f"./checkpoint/league/champ_step_{orch.training_step}_{rank_str}.pth"
-                        torch.save(orch.current_model.model.state_dict(), champ_path)
+                        torch.save(ema_model.module.state_dict(), champ_path)
                         print(f"[League] Promoted new consistent champion to league pool: {champ_path} (Mean Rank: #{mean_place:.2f})", flush=True)
                         orch._prune_checkpoints("./checkpoint/league", "champ_*.pth", max_keep=8)
 
