@@ -84,6 +84,19 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-70: Shop Buy Prior Conditioned on Pair Upgrades, Chosen & Trait Synergy
+- **Status**: `completed`
+- **Component**: `Models/tft_mcts.py`
+- **Root Cause & Resolution**:
+  - In MCTS, `DynNetwork` outputs identical predicted values ($V(s') = 0.01727$) across all 5 shop buy actions because the action vector only encodes the slot index ($0 \dots 4$), not the champion's identity.
+  - Furthermore, `_compute_priors` was using an unconditioned static policy vector for shop slots, causing MCTS to choose shop cards blindly at random. The agent failed to complete 2-star/3-star merges and held disconnected 1-star boards that were out-scaled by late-game meta comps.
+  - Implemented dynamic pair, Chosen, and synergy affinity scoring in `TFTState.get_action_probabilities()`:
+    1. **2★ / 3★ Merge Affinity**: Holding 2 copies yields a $\times 4.5$ prior multiplier for an immediate star upgrade. Holding 1 copy yields $\times 3.0$ for holding a pair.
+    2. **Chosen Champion Affinity**: Chosen shop cards receive a $\times 4.0$ prior multiplier for instant 2-star +2 trait spikes.
+    3. **Active Trait Affinity**: Champions sharing active traits with living board units receive a $\times 2.2$ prior multiplier.
+    4. **Premature Pass Suppression**: When holding $\ge 54$ gold under level 8, pass prior is suppressed by $0.2\times$ while macro interest leveling (`[5, 2, 0]`) is boosted to $\ge 35\%$.
+- **Verification Metric**: Verified in tournament match that MuZero achieved **Rank #3 (Podium finish, Score: 100)**, beating Cultist, Warlord, Ninja-Assassin, and both historical league champions; all 233 unit and integration tests passing.
+
 ### TASK-69: Once-Per-Turn Macro Move and Item Action Masking
 - **Status**: `completed`
 - **Component**: `TFTSet4Gym/tft_set4_gym/observation_builder.py`, `step_function.py`, `tft_simulator.py`
