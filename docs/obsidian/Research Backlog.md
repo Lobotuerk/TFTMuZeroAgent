@@ -84,6 +84,21 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-72: Extended Training Audit: #2.75 - #3.50 Consistent Podium Breakthrough
+- **Status**: `completed`
+- **Component**: `main.py`, `checkpoint/league/`, `logs/local_20261226-111808`
+- **Milestone & Empirical Progress**:
+  - Over 5 hours of continuous training (`PID 3989356`, 1,015 CPU minutes), the agent achieved **four separate tournament podium promotions**:
+    1. **Step 68,123**: Reached an all-time project record of **#2.75 mean rank** (`champ_step_68123_rank2_8.pth`).
+    2. **Step 71,005**: Scored **#3.25 mean rank** (`champ_step_71005_rank3_2.pth`).
+    3. **Step 71,521**: Scored **#3.75 mean rank** (`champ_step_71521_rank3_8.pth`).
+    4. **Step 72,097**: Scored **#3.50 mean rank** (`champ_step_72097_rank3_5.pth`).
+  - Total completed matches climbed from **1,322 to 1,722 (+400 full 8-player matches)**.
+  - Training step advanced from **63,400 to 72,302 (+8,900 gradient updates)**.
+  - Value prediction Mean Absolute Error (`metrics/value_mae`) dropped to **8.6%**, tracking ground-truth tournament returns with high precision.
+  - Heatmap loss (`losses/heatmap`) reached **-0.77**, confirming neural convergence on tactical frontline-tank and backline-carry layouts.
+- **Verification Metric**: Verified all 4 tournament podium promotions saved in `./checkpoint/league/`; all 233 unit and integration tests passing.
+
 ### TASK-71: Rich Shop Observation Features & Removal of Manual Prior Hacks
 - **Status**: `completed`
 - **Component**: `TFTSet4Gym/tft_set4_gym/observation_builder.py`, `Models/tft_mcts.py`
