@@ -84,6 +84,24 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-71: Rich Shop Observation Features & Removal of Manual Prior Hacks
+- **Status**: `completed`
+- **Component**: `TFTSet4Gym/tft_set4_gym/observation_builder.py`, `Models/tft_mcts.py`
+- **Resolution**:
+  - Removed all artificial manual heuristic prior adjustments from `TFTState.get_action_probabilities()` (removed manual pass suppression, level prior forcing, and shop affinity multipliers). Priors are now 100% determined by the neural network's own learned policy heads.
+  - Upgraded `ObservationBuilder._build_shop()` in `TFTSet4Gym` to encode rich, explicit per-slot features for each card $i \in \{0 \dots 4\}$ across all 32 floats:
+    - `slot[0]`: Champion index ($0 \dots 57$).
+    - `slot[1]`: Gold cost ($1 \dots 5$, or $3\times$ if Chosen).
+    - `slot[2]`: Explicit affordability flag (`1.0` if `gold >= cost and not is_bench_full`, else `0.0`).
+    - `slot[3]`: Is Chosen flag (`1.0` if Chosen, else `0.0`).
+    - `slot[4]`: Chosen trait code ($1 \dots 26$).
+    - `slot[5]`: Current owned copies on board and bench (`0.0`, `1.0` for holding a pair, `2.0` for 2★/3★ upgrade trigger).
+    - `slot[6]`: Count of shared active traits with living board units.
+    - `slot[7..31]`: Multi-hot trait encoding of this champion's traits.
+  - Total observation dimension remains exactly **28,892 floats** (100% backward and schema compatible).
+  - Neural network `shop_proj` directly consumes these features so the value and policy heads naturally learn pair upgrades, synergy spikes, and economic affordances through pure reinforcement learning.
+- **Verification Metric**: Verified rich shop slot extraction in unit tests; all 233 unit and integration tests passing.
+
 ### TASK-70: Shop Buy Prior Conditioned on Pair Upgrades, Chosen & Trait Synergy
 - **Status**: `completed`
 - **Component**: `Models/tft_mcts.py`
