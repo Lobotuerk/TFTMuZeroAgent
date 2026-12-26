@@ -190,7 +190,7 @@ Detailed mathematical derivations, diagnostic logs, empirical baselines, and arc
 - `System Architecture Review.md`: Deep dive into model heads, MCTS bindings, and IPC mechanics.
 - `Benchmarks and Empirical Baselines.md`: Microsecond profiling and throughput measurements on local hardware.
 - `TFT Simulator Decision and Replay UI Design.md`: Complete architecture and roadmap for the visualization engine.
-- `Research Backlog.md`: Prioritized engineering task list (`TASK-01` through `TASK-49`).
+- `Research Backlog.md`: Prioritized engineering task list (`TASK-01` through `TASK-69`).
 
 ---
 
