@@ -84,6 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-77: Pure AlphaZero Legal Move Contract (Zero Artificial Move Restriction)
+- **Status**: `completed`
+- **Component**: `Models/tft_mcts.py`, `tests/test_masking_comprehensive.py`
+- **Resolution**:
+  - Reverted all artificial action masking in MCTS per explicit research directive.
+  - **Reroll**: Permitted whenever legal under the gym action mask (`gold >= 2.0`). No artificial gold thresholds or health thresholds.
+  - **Sell**: Any occupied unit slot across both board ($0 \dots 27$) and bench ($28 \dots 36$) is natively legal for MCTS evaluation without heuristic filtering.
+  - The value and policy networks are given complete freedom to experience, fail, and naturally learn the consequences of bad moves via Monte Carlo returns and advantage weighting.
+  - Maintained core algorithmic improvements: $\tau = 0.33$ training visit temperature sharpening, scaled MCTS simulation budget (32 collection / 80 evaluation), and SWA/EMA evaluation model synchronization.
+- **Verification Metric**: Verified pure contract execution; all 233 unit and integration tests passing.
+
 ### TASK-76: MCTS Economic Discipline, Search Budget Pruning, and Visit Temperature Sharpening
 - **Status**: `completed`
 - **Component**: `Models/tft_mcts.py`, `Models/MCTS_torch.py`, `config.py`
