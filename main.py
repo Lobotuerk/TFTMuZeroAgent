@@ -720,7 +720,7 @@ async def local_mode(args):
                     training=False,
                     simulations=config.EVALUATION_SIMULATIONS,
                 )
-                eval_learner.model = ema_model.module
+                eval_learner.set_model(ema_model.module)
 
                 eval_archetypes = get_random_meta_archetype_agents(5)
                 eval_configs = [

@@ -109,6 +109,14 @@ class MuZeroAgent(BaseAgent):
         self.training = training
         self.mcts.training = training
 
+    def set_model(self, model: torch.nn.Module):
+        """Update active network reference across agent, MCTS, and batch queue."""
+        self.model = model
+        if hasattr(self, 'mcts') and self.mcts is not None:
+            self.mcts.network = model
+            if hasattr(self.mcts, 'batch_queue') and self.mcts.batch_queue is not None:
+                self.mcts.batch_queue.network = model
+
     def set_training(self, training: bool):
         """Toggle training mode and update asymmetric simulation budget."""
         self.training = training
