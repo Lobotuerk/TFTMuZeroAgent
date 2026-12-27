@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-76: MCTS Economic Discipline, Search Budget Pruning, and Visit Temperature Sharpening
+- **Status**: `completed`
+- **Component**: `Models/tft_mcts.py`, `Models/MCTS_torch.py`, `config.py`
+- **Resolution**:
+  - **Economic Reroll Discipline**: Masked out Reroll (`[4, 0, 0]`) when `gold < 50` and `health > 25`. Eliminates mid-game donkey rolling (e.g. burning 22g across 11 consecutive rerolls on Round 8 down to 0g) while allowing emergency rerolls in lethal danger.
+  - **Sell Move Pruning**: Restricted MCTS Sell moves to bench slots ($28 \dots 36$) when bench units exist, preventing 10–20 living board units from consuming 48% of the tree search simulations.
+  - **Visit Temperature Sharpening**: Replaced flat $\tau = 1.0$ training action selection with sharpened visit distribution $p(a) \propto N(s, a)^{1/\tau}$ ($\tau = 0.33$, exponent of 3.0), eliminating late-game blunders where 1-visit exploratory actions were randomly executed in 20% of turns.
+  - **Scaled Simulation Budget**: Scaled `COLLECTION_SIMULATIONS` from 20 to 32, `PCR_FAST_SIMULATIONS` from 16 to 24, `PCR_FULL_SIMULATIONS` from 48 to 64, and `EVALUATION_SIMULATIONS` from 40 to 80 (26+ visits on top action).
+- **Verification Metric**: Tested in simulator; all 234 unit and integration tests passing.
+
 ### TASK-75: Pure AlphaZero MCTS Action & Prior Contract (Zero Heuristic Interventions)
 - **Status**: `completed`
 - **Component**: `Models/tft_mcts.py`
