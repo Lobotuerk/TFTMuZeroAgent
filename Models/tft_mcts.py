@@ -436,7 +436,13 @@ class TFTState(MCTS_StateBase):
         # 2. Sell validation: slot must contain a unit
         if self._occupied_slots is not None:
             occ_mask = self._occupied_slots[t1s]
-            sell_valid = is_sell & occ_mask
+            # Prioritize bench sells (slots 28..36). Only allow board sells (0..27) if bench is empty.
+            has_bench_units = np.any(self._occupied_slots[28:])
+            if has_bench_units:
+                is_bench_slot = (t1s >= 28)
+                sell_valid = is_sell & occ_mask & is_bench_slot
+            else:
+                sell_valid = is_sell & occ_mask
         else:
             sell_valid = is_sell & t1_mask[t1s]
 
@@ -455,9 +461,14 @@ class TFTState(MCTS_StateBase):
         # 5. Item validation: governed by type_valid (action_mask[6])
         item_valid = is_item
 
-        # 6. Pass and Reroll: governed by type_valid
+        # 6. Pass and Reroll:
         pass_valid = is_pass
-        reroll_valid = is_reroll
+        if self.is_raw_observation:
+            # Economic discipline: Only reroll when maintaining 50g interest or in lethal danger (health <= 25)
+            can_reroll = (self._gold >= 50.0) or (self.health <= 25.0)
+            reroll_valid = is_reroll & can_reroll
+        else:
+            reroll_valid = is_reroll
 
         valid = type_valid & (
             pass_valid |

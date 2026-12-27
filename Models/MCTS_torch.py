@@ -196,10 +196,14 @@ class EnhancedMCTS:
                         target_policy += prob * action_3d_to_policy(env_action, action_dims=config.ACTION_DIM)
 
                     # AlphaZero action selection:
-                    # In training: sample from visit distribution pi(a)
+                    # In training: sample from sharpened visit distribution pi(a)^(1/tau) with tau=0.33
                     # In evaluation: select argmax N(s, a)
                     if self.training:
-                        chosen_idx = np.random.choice(len(visits), p=probs)
+                        tau = 0.33
+                        exp_counts = np.array([count ** (1.0 / tau) for _, count in visits], dtype=np.float64)
+                        sum_exp = exp_counts.sum()
+                        p_sample = (exp_counts / sum_exp).tolist() if sum_exp > 0 else probs
+                        chosen_idx = np.random.choice(len(visits), p=p_sample)
                         selected_action = visits[chosen_idx][0]
                     else:
                         best_idx = int(np.argmax([v[1] for v in visits]))
