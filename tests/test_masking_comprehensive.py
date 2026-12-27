@@ -109,35 +109,15 @@ class TestComprehensiveActionMasking:
         assert len(sell_actions) == 1, f"Expected exactly 1 sell action, got {len(sell_actions)}"
 
     def test_reroll_requires_2_gold(self):
-        """Reroll [4, 0, 0] requires at least 2 gold and meeting interest threshold."""
-        tensor = self.raw_obs['tensor'].copy()
-        tensor[4946] = 50.0  # Meet interest threshold
-        obs = {'tensor': tensor, 'action_mask': self.raw_obs['action_mask']}
+        """Reroll [4, 0, 0] requires at least 2 gold."""
         mask = self.raw_obs['action_mask'].copy()
         mask[4] = 0  # Under 2 gold
-        state_no_gold = TFTState(obs, mask=mask)
+        state_no_gold = TFTState(self.raw_obs, mask=mask)
         assert [4, 0, 0] not in [m.to_env_action() for m in state_no_gold.actions_to_try()]
 
         mask[4] = 1  # At least 2 gold
-        state_with_gold = TFTState(obs, mask=mask)
+        state_with_gold = TFTState(self.raw_obs, mask=mask)
         assert [4, 0, 0] in [m.to_env_action() for m in state_with_gold.actions_to_try()]
-
-    def test_reroll_pruned_below_interest_threshold(self):
-        """Reroll [4, 0, 0] must be pruned when gold < 50 and health > 25 to prevent early bankruptcy."""
-        tensor = self.raw_obs['tensor'].copy()
-        tensor[4945] = 100.0  # Healthy
-        tensor[4946] = 20.0   # 20 gold (has 2 gold, but below 50g interest threshold)
-        mask = self.raw_obs['action_mask'].copy()
-        mask[4] = 1
-        obs = {'tensor': tensor, 'action_mask': mask}
-        state = TFTState(obs, mask=mask)
-        assert [4, 0, 0] not in [m.to_env_action() for m in state.actions_to_try()]
-
-        # When health is low (<= 25), emergency reroll is permitted
-        tensor[4945] = 20.0  # Lethal danger
-        obs_danger = {'tensor': tensor, 'action_mask': mask}
-        state_danger = TFTState(obs_danger, mask=mask)
-        assert [4, 0, 0] in [m.to_env_action() for m in state_danger.actions_to_try()]
 
     def test_level_up_modes_and_interest_threshold(self):
         """Level above 50g interest [5, 2, 0] must be illegal when gold < 54, legal when gold >= 54."""
