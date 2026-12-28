@@ -611,7 +611,7 @@ async def local_mode(args):
     ema_model = AveragedModel(orch.current_model.model, multi_avg_fn=get_ema_multi_avg_fn(0.995))
     smooth_eval_placement = None
 
-    eval_interval = getattr(args, "eval_interval", 600)
+    eval_interval = getattr(args, "eval_interval", 3600)
     # games_completed was restored from training_metadata.json; track session games for accurate rate calculation
     session_games_completed = 0
     loss_history = []
@@ -842,8 +842,8 @@ async def async_main():
 
     parser.add_argument("--duration", "-d", type=int, default=0,
                         help="Target duration in seconds (local mode; 0 = infinite / max_steps)")
-    parser.add_argument("--eval_interval", type=int, default=600,
-                        help="Seconds between evaluation tournaments (local mode; default: 600)")
+    parser.add_argument("--eval_interval", type=int, default=3600,
+                        help="Seconds between evaluation tournaments (local mode; default: 3600)")
     parser.add_argument("--checkpoint", type=str, default=None,
                         help="Path to checkpoint to load / resume from")
 

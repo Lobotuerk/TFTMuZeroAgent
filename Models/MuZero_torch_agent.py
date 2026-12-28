@@ -218,6 +218,12 @@ class MuZeroAgent(BaseAgent):
                     min_rows = min(v_tensor.shape[0], target.shape[0])
                     target[:min_rows] = v_tensor[:min_rows]
                     adapted_dict[k] = target
+                elif v_tensor.dim() == 2 and model_dict[k].dim() == 2 and v_tensor.shape[0] == model_dict[k].shape[0]:
+                    # Adapt linear input projection size change (e.g. dense1 input dim reduction from opponent pooling)
+                    target = model_dict[k].clone()
+                    min_cols = min(v_tensor.shape[1], target.shape[1])
+                    target[:, :min_cols] = v_tensor[:, :min_cols]
+                    adapted_dict[k] = target
 
         self.model.load_state_dict(adapted_dict, strict=False)
 

@@ -578,14 +578,16 @@ class RepNetwork(torch.nn.Module):
         # Team traits: 20
         # Team origins: 10
         # Player state: 7
-        # Opponent boards: 7 * 28 * 122 = 23912
-        # Opponent info: 7 * 4 = 28
-        # Total embedded dim for MLP input
+        # Opponent boards: 7 opponent boards mean-pooled (Deep Sets) -> 28 * 122 = 3416
+        # Opponent info: 7 opponent infos mean-pooled (Deep Sets) -> 4
+        # Total embedded dim for MLP input (reduced from 28892 -> 8372 floats)
+        self.pooled_opp_boards_dim = BOARD_DIM
+        self.pooled_opp_info_dim = 4
         self.embedded_dim = (BOARD_DIM + BENCH_CHAMP_DIM + BENCH_ITEM_DIM +
                              SHOP_CHAMP_DIM + SHOP_CHOSEN_DIM +
                              TEAM_TRAITS_DIM + TEAM_ORIGINS_DIM +
-                             PLAYER_STATE_DIM + OPPONENT_BOARDS_DIM +
-                             OPPONENT_INFO_DIM)
+                             PLAYER_STATE_DIM + self.pooled_opp_boards_dim +
+                             self.pooled_opp_info_dim)
 
         # First linear layer from embedded features to hidden state
         self.dense1 = torch.nn.Linear(self.embedded_dim, hidden)
@@ -719,17 +721,19 @@ class RepNetwork(torch.nn.Module):
         player_state = x[:, offset:offset + PLAYER_STATE_DIM]
         offset += PLAYER_STATE_DIM
 
-        # 9. Opponent boards: vectorized across opponents and slots
+        # 9. Opponent boards: vectorized across opponents and slots, then mean-pooled (Deep Sets)
         opp_boards_slice = x[:, offset:offset + OPPONENT_BOARDS_DIM].contiguous()
         opp_boards_shape = opp_boards_slice.view(-1, NUM_OPPONENTS, BOARD_SLOTS, PER_SLOT_DIM)
         offset += OPPONENT_BOARDS_DIM
         opp_flat = opp_boards_shape.reshape(-1, PER_SLOT_DIM)
         opp_embed = self._encode_slot(opp_flat)
-        opp_boards_repr = opp_embed.view(-1, NUM_OPPONENTS * BOARD_SLOTS * 122)
+        opp_boards_repr = opp_embed.view(-1, NUM_OPPONENTS, BOARD_SLOTS * 122)
+        opp_boards_pooled = opp_boards_repr.mean(dim=1)  # (batch, BOARD_SLOTS * 122 = 3416)
 
-        # 10. Opponent info: (batch, 7, 4) - scalars
+        # 10. Opponent info: (batch, 7, 4) - mean-pooled across opponents
         opp_info = x[:, offset:offset + OPPONENT_INFO_DIM]
         offset += OPPONENT_INFO_DIM
+        opp_info_pooled = opp_info.view(-1, NUM_OPPONENTS, 4).mean(dim=1)  # (batch, 4)
 
         # Concatenate all embedded features
         embedded = torch.cat([
@@ -741,8 +745,8 @@ class RepNetwork(torch.nn.Module):
             team_traits,
             team_origins,
             player_state,
-            opp_boards_repr,
-            opp_info
+            opp_boards_pooled,
+            opp_info_pooled
         ], dim=1)  # (batch, embedded_dim)
 
         # Feed through residual MLP

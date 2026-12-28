@@ -649,11 +649,16 @@ class TFTState(MCTS_StateBase):
         total = scores.sum()
         if total > 0:
             raw_probs = scores / total
-            # SOTA AlphaStar / KataGo epsilon-uniform prior floor (eps=0.20)
-            # Guarantees all legal moves receive PUCT exploration visits, breaking policy freeze
-            eps = 0.20
-            floor = eps / len(moves)
-            probs = ((1.0 - eps) * raw_probs + floor).tolist()
+            # SOTA AlphaStar action-type balanced exploration floor (eps=0.24)
+            # Allocates uniform exploration floor per active legal action type so rare
+            # macro actions (Level, Item) always receive PUCT tree exploration visits
+            eps = getattr(config, 'MCTS_EPSILON_FLOOR', 0.24)
+            move_types = [m.action_type for m in moves]
+            unique_types = set(move_types)
+            type_floor_share = eps / len(unique_types)
+            type_counts = {t: move_types.count(t) for t in unique_types}
+            floor_per_move = np.array([type_floor_share / type_counts[t] for t in move_types], dtype=np.float64)
+            probs = ((1.0 - eps) * raw_probs + floor_per_move).tolist()
         else:
             probs = [1.0 / len(moves)] * len(moves)
 

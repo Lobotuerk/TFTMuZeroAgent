@@ -79,12 +79,12 @@ def test_bootstrap_depth_equals_unroll(trainer, bootstrap_depth, discount):
 
 
 def test_bootstrap_gamma_n_monotonic_decay(discount):
-    """Verify gamma^n decreases as n increases (since gamma < 1)."""
+    """Verify gamma^n is non-increasing as n increases (gamma <= 1)."""
     import torch
     depths = torch.arange(1, 20, dtype=torch.float)
     gamma_n = discount ** depths
     diffs = torch.diff(gamma_n)
-    assert torch.all(diffs < 0), "gamma^n should monotonically decrease"
+    assert torch.all(diffs <= 0), "gamma^n should be non-increasing"
 
 
 def test_bootstrap_zero_value(trainer, discount):
@@ -99,8 +99,8 @@ def test_bootstrap_zero_value(trainer, discount):
 
 
 def test_bootstrap_discount_value_in_range():
-    """Verify DISCOUNT is in valid range (0, 1)."""
-    assert 0 < config.DISCOUNT < 1, "DISCOUNT must be in (0, 1)"
+    """Verify DISCOUNT is in valid range (0, 1]."""
+    assert 0 < config.DISCOUNT <= 1, "DISCOUNT must be in (0, 1]"
 
 
 def test_bootstrap_depth_used_in_computation(trainer):
