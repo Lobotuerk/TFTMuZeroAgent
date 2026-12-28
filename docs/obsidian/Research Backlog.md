@@ -84,6 +84,21 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-78: SOTA Undiscounted Returns (gamma=1.0), Deep Sets Opponent Pooling (28k->8k), and Action-Type Balanced MCTS Floor
+- **Status**: `completed`
+- **Component**: `config.py`, `Models/MuZero_torch_model.py`, `Models/MuZero_torch_agent.py`, `Models/tft_mcts.py`, `main.py`
+- **Resolution**:
+  - **Terminal Monte Carlo Undiscounted Return ($\gamma = 1.0$)**:
+    Set `DISCOUNT = 1.0` in `config.py`. In zero-intermediate-reward games, action-level exponential discounting ($\gamma^{600}$) previously attenuated returns at Step 0 from $1.0 \to 0.049$, collapsing the value head into negative sigmoid saturation ($\sigma' \approx 0.033$, 97% gradient vanishing). With $\gamma = 1.0$, targets remain unattenuated in $[0.0, 1.0]$ with non-vanishing sigmoid gradients ($\sigma' \approx 0.24$) and crisp MCTS $Q(s, a)$ discrimination.
+  - **Deep Sets Permutation-Invariant Opponent Pooling**:
+    Implemented Deep Sets mean-pooling across the 7 opponent boards in `RepNetwork.forward()`. Reduces opponent board dimension from $23,912 \to 3,416$ floats ($7\times$ reduction) and total embedded dimension from $28,892 \to 8,372$ floats ($71\%$ reduction), cutting `dense1` parameters from $59.1\text{M} \to 17.2\text{M}$ while balancing own-board vs. opponent representation capacity.
+    Added automatic 2D linear weight adaptation in `MuZeroAgent.load_weights_from_state_dict()` for seamless checkpoint loading.
+  - **Action-Type Balanced MCTS Exploration Floor**:
+    In `TFTState.get_action_probabilities()`, allocated the uniform exploration floor $\epsilon = 0.24$ equally across active legal action types rather than dividing across all raw moves. Ensures rare macro actions (Level, Item) receive at least $4.0\%$ tree exploration floor, breaking policy logit suppression without restricting any actions.
+  - **Scaled Evaluation Interval**:
+    Increased default `--eval_interval` from 1200s to 3600s in `main.py`, shifting GPU time allocation from 25% training / 75% eval to $>75\%$ training / $<25\%$ eval.
+- **Verification Metric**: Verified in simulator; all 232 unit and integration tests passing.
+
 ### TASK-77: Pure AlphaZero Legal Move Contract (Zero Artificial Move Restriction)
 - **Status**: `completed`
 - **Component**: `Models/tft_mcts.py`, `tests/test_masking_comprehensive.py`
