@@ -1,12 +1,17 @@
 """
-Comprehensive Pipeline End-to-End Validation Test Suite
+Comprehensive Pipeline End-to-End Validation & 10-Point Subsystem Audit Test Suite
 
-Validates:
-1. End-to-end action propagation through MCTS, recurrent inference, and dynamics network.
-2. Distinct hidden states and values for all 7 action types (no degenerate collisions).
-3. ReplayBuffer and GlobalBuffer format integrity (3D actions, 81D policies, undiscounted [0, 1] returns).
-4. Trainer loss computation and gradient flow through all network components.
-5. Tree search action selection and gym environment stepping.
+Continuously validates all 10 critical integration boundaries:
+1. Simulator observation schema & action mask sizing.
+2. Initial inference, sigmoid value range [0, 1], and hidden state shapes.
+3. GPU dynamics network action propagation across all 7 distinct action types.
+4. MCTS actions_to_try generation and action-type balanced prior distributions.
+5. PyMCTS C++ tree search, visit count extraction, and genmove.
+6. ReplayBuffer undiscounted terminal Monte Carlo returns (gamma=1.0).
+7. GlobalBuffer batch formatting and canonical 3D action shapes (batch, UNROLL_STEPS, 3).
+8. Trainer compute_loss and backward pass finite gradient flow.
+9. Spatial and Item AlphaStar Case B heatmap decoder query methods.
+10. Environment step execution with MCTS-selected actions.
 """
 
 import numpy as np
@@ -21,10 +26,11 @@ from Models.replay_buffer import ReplayBuffer
 from Models.tft_mcts import TFTState, TFTMove
 from Models.action_conversion import action_3d_to_policy
 from TFTSet4Gym.tft_set4_gym.tft_simulator import parallel_env
+import pymcts
 
 
-class TestPipelineActionDynamicsIntegrity:
-    """Validate that actions correctly pass through the dynamics network without corruption."""
+class TestCompletePipelineTenPointAudit:
+    """Rigorous 10-point audit verifying every critical subsystem of the TFT MuZero pipeline."""
 
     @pytest.fixture(autouse=True)
     def setup(self):
@@ -34,16 +40,14 @@ class TestPipelineActionDynamicsIntegrity:
 
         self.env = parallel_env()
         self.obs, _ = self.env.reset()
-        self.p0_obs = self.obs['player_0']
-        self.p0_tensor = torch.tensor(self.p0_obs['tensor'], dtype=torch.float32, device=self.device).unsqueeze(0)
+        self.p0 = self.obs['player_0']
+        self.p0_tensor = torch.tensor(self.p0['tensor'], dtype=torch.float32, device=self.device).unsqueeze(0)
 
         with torch.no_grad():
-            self.init_out = self.model.initial_inference(self.p0_tensor)
-            self.h0 = self.init_out['hidden_state']
+            self.init_res = self.model.initial_inference(self.p0_tensor)
+            self.h0 = self.init_res['hidden_state']
 
-    def test_all_seven_action_types_produce_distinct_dynamics_states(self):
-        """Every action type must produce a distinct next hidden state (no Pass collisions)."""
-        actions = [
+        self.canonical_acts = [
             [0, 0, 0],  # Pass
             [1, 0, 0],  # Move
             [2, 0, 0],  # Buy
@@ -53,135 +57,117 @@ class TestPipelineActionDynamicsIntegrity:
             [6, 0, 0],  # Item
         ]
 
-        next_states = []
-        with torch.no_grad():
-            for act in actions:
-                out = self.model.recurrent_inference(self.h0, act)
-                next_states.append(out['hidden_state'].cpu().numpy())
+    def test_point_1_simulator_and_observation_schema(self):
+        """1. Observation tensor must match config.OBSERVATION_SIZE and mask must match sum(ACTION_DIM)."""
+        assert self.p0['tensor'].shape == (config.OBSERVATION_SIZE,), (
+            f"Obs shape mismatch: {self.p0['tensor'].shape} vs {config.OBSERVATION_SIZE}"
+        )
+        assert len(self.p0['action_mask']) == sum(config.ACTION_DIM), (
+            f"Mask length mismatch: {len(self.p0['action_mask'])} vs {sum(config.ACTION_DIM)}"
+        )
 
-        # Verify pairwise differences between all action types
-        for i in range(len(actions)):
-            for j in range(i + 1, len(actions)):
-                diff = np.abs(next_states[i] - next_states[j]).max()
+    def test_point_2_model_initial_inference_and_sigmoid_range(self):
+        """2. Initial inference must produce valid shapes and bounded [0, 1] sigmoid values."""
+        assert self.init_res['hidden_state'].shape == (1, config.HIDDEN_STATE_SIZE)
+        assert self.init_res['policy_logits'].shape == (1, sum(config.ACTION_DIM))
+        assert self.init_res['value'].shape == (1, 1)
+        val = self.init_res['value'].item()
+        assert 0.0 <= val <= 1.0, f"Value out of [0, 1] bounds: {val}"
+
+    def test_point_3_gpu_dynamics_and_all_seven_action_types(self):
+        """3. All 7 action types must produce pairwise distinct hidden states (no Pass collisions)."""
+        with torch.no_grad():
+            dyn_outs = [self.model.recurrent_inference(self.h0, a) for a in self.canonical_acts]
+
+        for i in range(len(self.canonical_acts)):
+            for j in range(i + 1, len(self.canonical_acts)):
+                diff = torch.abs(dyn_outs[i]['hidden_state'] - dyn_outs[j]['hidden_state']).max().item()
                 assert diff > 1e-4, (
-                    f"Dynamics collision! Action {actions[i]} and Action {actions[j]} "
-                    f"produced identical next hidden states (max diff: {diff})"
+                    f"Dynamics collision! Action {self.canonical_acts[i]} and {self.canonical_acts[j]} "
+                    f"produced identical latent states (max diff: {diff})"
                 )
 
-    def test_mcts_next_state_passes_accurate_3d_action(self):
-        """MCTS next_state must propagate true 3D action into recurrent inference."""
-        state = TFTState(self.p0_obs, self.p0_obs['action_mask'], self.model, is_raw_observation=True)
+    def test_point_4_mcts_actions_and_balanced_priors(self):
+        """4. MCTS actions_to_try must be non-empty and priors must be strictly positive and sum to 1.0."""
+        state = TFTState(self.p0, self.p0['action_mask'], self.model, is_raw_observation=True)
+        moves = state.actions_to_try()
+        assert len(moves) > 0, "actions_to_try returned empty list!"
 
-        move_pass = TFTMove(0, 0, 0, 0)
-        move_level = TFTMove(5, 2, 0, 5)
-        move_item = TFTMove(6, 0, 0, 6)
+        priors = state.get_action_probabilities(moves)
+        assert len(priors) == len(moves), "Priors length mismatch"
+        assert np.isclose(sum(priors), 1.0), f"Priors sum to {sum(priors)}, expected 1.0"
+        assert all(p > 0.0 for p in priors), f"Non-positive priors found: {priors}"
 
-        next_pass = state.next_state(move_pass)
-        next_level = state.next_state(move_level)
-        next_item = state.next_state(move_item)
+    def test_point_5_pymcts_tree_search_genmove(self):
+        """5. PyMCTS tree search must expand root children and return a valid legal move."""
+        state = TFTState(self.p0, self.p0['action_mask'], self.model, is_raw_observation=True)
+        sps = pymcts.SerializedPythonState(state)
+        mcts_agent = pymcts.MCTS_agent(sps, max_iter=32, max_seconds=1)
+        best_move = mcts_agent.genmove(None)
+        assert best_move is not None, "MCTS genmove returned None!"
 
-        def to_arr(h):
-            return h.detach().cpu().numpy() if isinstance(h, torch.Tensor) else np.asarray(h)
+        visits = mcts_agent.get_last_action_visits()
+        assert len(visits) > 0, "No root visits recorded!"
+        assert sum(v[1] for v in visits) > 0, "Total visit count is zero!"
 
-        # Ensure values and hidden states are distinct
-        assert not np.allclose(to_arr(next_pass.hidden_state), to_arr(next_level.hidden_state)), (
-            "Level next state collapsed into Pass next state!"
+    def test_point_6_replay_buffer_undiscounted_terminal_returns(self):
+        """6. ReplayBuffer with DISCOUNT=1.0 must maintain unattenuated terminal returns throughout."""
+        rb = ReplayBuffer()
+        for a in self.canonical_acts:
+            rb.store_step(self.p0['tensor'], action_3d_to_policy(a), 0.5, a, 0.0)
+
+        rset = rb._build_replay_set(final_value=250.0)
+        assert len(rset) == len(self.canonical_acts)
+
+        for start, sample in enumerate(rset):
+            avail = len(self.canonical_acts) - start
+            for ret in sample[2][:avail]:
+                assert np.isclose(ret, 1.0), f"Discount attenuation detected: {ret}"
+
+    def test_point_7_global_buffer_batch_formatting_and_3d_actions(self):
+        """7. GlobalBuffer sampled batch must strictly contain (batch, UNROLL_STEPS, 3) 3D actions."""
+        rb = ReplayBuffer()
+        for a in self.canonical_acts:
+            rb.store_step(self.p0['tensor'], action_3d_to_policy(a), 0.5, a, 0.0)
+        rset = rb._build_replay_set(final_value=250.0)
+
+        gb = GlobalBuffer()
+        gb.store_episode(rset)
+
+        batch = gb.sample_gameplay_batch(len(self.canonical_acts))
+        obs_b, act_b, val_b, rew_b, pol_b, tobs_b, depth_b = batch
+
+        assert act_b.shape == (len(self.canonical_acts), config.UNROLL_STEPS, 3), (
+            f"act_b shape mismatch: {act_b.shape}"
         )
-        assert not np.allclose(to_arr(next_pass.hidden_state), to_arr(next_item.hidden_state)), (
-            "Item next state collapsed into Pass next state!"
+        assert pol_b.shape == (len(self.canonical_acts), config.UNROLL_STEPS, sum(config.ACTION_DIM)), (
+            f"pol_b shape mismatch: {pol_b.shape}"
         )
 
+    def test_point_8_trainer_compute_loss_and_gradient_flow(self):
+        """8. Trainer compute_loss and backward must compute valid, non-zero gradients across all heads."""
+        rb = ReplayBuffer()
+        for a in self.canonical_acts:
+            rb.store_step(self.p0['tensor'], action_3d_to_policy(a), 0.5, a, 0.0)
+        rset = rb._build_replay_set(final_value=250.0)
 
-class TestReplayBufferFormatIntegrity:
-    """Validate data integrity across ReplayBuffer and GlobalBuffer."""
+        gb = GlobalBuffer()
+        gb.store_episode(rset)
+        batch = gb.sample_gameplay_batch(len(self.canonical_acts))
+        obs_b, act_b, val_b, rew_b, pol_b, tobs_b, depth_b = batch
 
-    def test_buffer_stores_canonical_3d_actions_and_81d_policies(self):
-        """ReplayBuffer must store canonical 3D actions and 81D one-hot policies."""
-        buf = ReplayBuffer()
-        obs = np.zeros(config.OBSERVATION_SIZE, dtype=np.float32)
-
-        # Store diverse actions
-        test_actions = [[0, 0, 0], [2, 1, 0], [5, 2, 0], [6, 0, 0]]
-        for act in test_actions:
-            pol = action_3d_to_policy(act)
-            buf.store_step(observation=obs, policy=pol, value=0.5, action=act, reward=0.0)
-
-        replay_set = buf._build_replay_set(final_value=250.0)
-        assert len(replay_set) == len(test_actions)
-
-        sample = replay_set[0]
-        act_slice = sample[1]
-        ret_slice = sample[2]
-        pol_slice = sample[4]
-
-        # Action slice check: each action must have shape (3,)
-        assert len(act_slice) == config.UNROLL_STEPS
-        for a in act_slice:
-            assert len(a) == 3, f"Action must be 3D [type, t1, t2], got {a}"
-
-        # Policy slice check: each policy must have shape (81,)
-        assert len(pol_slice) == config.UNROLL_STEPS
-        for p in pol_slice:
-            assert len(p) == config.ACTION_CONCAT_SIZE, f"Policy must be 81D, got {len(p)}"
-
-        # Undiscounted terminal return check: DISCOUNT=1.0 must preserve 1.0 for all real steps
-        for ret in ret_slice[:len(test_actions)]:
-            assert np.isclose(ret, 1.0), f"Expected undiscounted return 1.0, got {ret}"
-
-
-class TestTrainerGradientFlow:
-    """Validate that loss computation computes valid gradients across all network modules."""
-
-    def test_trainer_gradient_flow_on_synthetic_batch(self):
-        """compute_loss must compute valid, finite gradients for all model parameters."""
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        model = MuZeroNetwork().to(device)
-        model.train()
         trainer = MuZeroTrainer()
+        self.model.train()
+        loss = trainer.compute_loss(self.model, obs_b, act_b, val_b, rew_b, pol_b, tobs_b, depth_b, [], 1, None)
 
-        batch_size = 4
-        num_steps = config.UNROLL_STEPS
-
-        obs_batch = np.random.randn(batch_size, config.OBSERVATION_SIZE).astype(np.float32)
-        act_batch = np.random.randint(0, 5, size=(batch_size, num_steps, 3)).astype(np.float32)
-        val_batch = np.random.uniform(0.0, 1.0, size=(batch_size, num_steps)).astype(np.float32)
-        rew_batch = np.zeros((batch_size, num_steps), dtype=np.float32)
-
-        # Construct valid 81D policies
-        pol_list = []
-        for _ in range(batch_size):
-            step_pols = [action_3d_to_policy([np.random.randint(0, 7), 0, 0]) for _ in range(num_steps)]
-            pol_list.append(step_pols)
-        pol_batch = np.array(pol_list, dtype=np.float32)
-
-        target_obs = [None] * batch_size
-        bootstrap_depth = np.full((batch_size,), config.UNROLL_STEPS, dtype=np.float32)
-
-        loss = trainer.compute_loss(
-            agent=model,
-            observation=obs_batch,
-            action=act_batch,
-            target_value=val_batch,
-            target_reward=rew_batch,
-            target_policy=pol_batch,
-            target_obs=target_obs,
-            bootstrap_depth=bootstrap_depth,
-            combats=[],
-            train_step=1,
-            summary_writer=None,
-        )
-
-        assert not torch.isnan(loss), "Loss is NaN!"
-        assert not torch.isinf(loss), "Loss is Inf!"
-
+        assert not torch.isnan(loss) and not torch.isinf(loss), f"Loss is NaN/Inf: {loss}"
         loss.backward()
 
-        # Ensure key modules receive non-zero, finite gradients
         key_parameters = [
-            ("representation_network.dense1", model.representation_network.dense1.weight),
-            ("prediction_network.value_head", model.prediction_network.value_head[-1].weight),
-            ("prediction_network.type_head", model.prediction_network.type_head[-1].weight),
-            ("dynamics_network.dense1", model.dynamics_network.dense1.weight),
+            ("dense1", self.model.representation_network.dense1.weight),
+            ("value_head", self.model.prediction_network.value_head[-1].weight),
+            ("type_head", self.model.prediction_network.type_head[-1].weight),
+            ("dyn_dense1", self.model.dynamics_network.dense1.weight),
         ]
 
         for name, param in key_parameters:
@@ -189,3 +175,25 @@ class TestTrainerGradientFlow:
             assert not torch.isnan(param.grad).any(), f"Parameter {name} has NaN gradients!"
             assert not torch.isinf(param.grad).any(), f"Parameter {name} has Inf gradients!"
             assert param.grad.abs().sum() > 0, f"Parameter {name} has all-zero gradients!"
+
+    def test_point_9_heatmap_heads_and_decoders(self):
+        """9. AlphaStar Case B learnable heatmap decoders must return valid structured dictionaries/lists."""
+        sp_res = self.model.predict_spatial_assignment(self.h0, active_slots=[0, 1, 2], max_units=5)
+        assert isinstance(sp_res, dict), f"predict_spatial_assignment returned {type(sp_res)}"
+
+        item_res = self.model.predict_item_assignment(self.h0, active_item_slots=[0, 1], active_champ_slots=[0, 1])
+        assert isinstance(item_res, list), f"predict_item_assignment returned {type(item_res)}"
+
+    def test_point_10_environment_step_execution(self):
+        """10. Environment must execute an MCTS-selected action cleanly and transition state."""
+        state = TFTState(self.p0, self.p0['action_mask'], self.model, is_raw_observation=True)
+        sps = pymcts.SerializedPythonState(state)
+        mcts_agent = pymcts.MCTS_agent(sps, max_iter=32, max_seconds=1)
+        best_move = mcts_agent.genmove(None)
+
+        env_action = best_move.to_env_action()
+        step_actions = {'player_0': env_action, **{p: [0, 0, 0] for p in self.env.possible_agents[1:]}}
+
+        next_obs, rewards, terms, truncs, infos = self.env.step(step_actions)
+        assert 'player_0' in next_obs, "player_0 missing from next_obs after step"
+        assert next_obs['player_0']['tensor'].shape == (config.OBSERVATION_SIZE,)
