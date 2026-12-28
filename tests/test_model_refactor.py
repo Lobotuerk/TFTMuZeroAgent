@@ -256,3 +256,17 @@ class TestRepNetwork:
             encoding_size=1
         ).to(device)
         assert model.dense1.in_features == model.embedded_dim
+
+    def test_action_to_3d_idempotent_and_accurate(self):
+        """Test action_to_3d correctly converts 3D actions and does NOT corrupt already-encoded 81D policy vectors."""
+        from Models.MuZero_torch_model import action_to_3d
+        from Models.action_conversion import action_3d_to_policy
+
+        for a3d in [[0, 0, 0], [1, 0, 0], [2, 1, 0], [3, 28, 0], [4, 0, 0], [5, 2, 0], [6, 0, 0]]:
+            expected_one_hot = action_3d_to_policy(a3d)
+            from_3d = action_to_3d(a3d)
+            from_81d = action_to_3d(expected_one_hot)
+
+            assert np.allclose(from_3d.squeeze(), expected_one_hot), f"Failed for 3D action {a3d}"
+            assert np.allclose(from_81d.squeeze(), expected_one_hot), f"Failed for 81D one-hot vector of {a3d}"
+

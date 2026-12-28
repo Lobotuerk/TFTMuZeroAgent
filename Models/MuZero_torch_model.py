@@ -66,11 +66,22 @@ def dcord_to_2dcord(dcord):
         return x, y
 
 def action_to_3d(action):
-    """Convert action to 3D format for TFTSet4Gym compatibility"""
+    """Normalize action into canonical one-hot tensor (batch_size, 1, policy_size) for dynamics network."""
     from Models.action_conversion import action_3d_to_policy
+    arr = np.asarray(action, dtype=np.float32)
+    policy_size = config.ACTION_CONCAT_SIZE  # 81
+
+    # If action is already a one-hot policy vector (size 81), pass directly without corrupting
+    if arr.ndim == 1 and arr.size == policy_size:
+        return arr.reshape(1, 1, policy_size)
+    if arr.ndim == 2 and arr.shape[-1] == policy_size:
+        return arr.reshape(arr.shape[0], 1, policy_size)
+    if arr.ndim == 3 and arr.shape[-1] == policy_size:
+        return arr
+
+    # Otherwise, it is in 3D integer format [type, target_1, target_2]:
     action_2d = np.atleast_2d(action)
     batch_size = action_2d.shape[0]
-    policy_size = config.ACTION_CONCAT_SIZE
     encoded = np.zeros((batch_size, 1, policy_size), dtype=np.float32)
     for i in range(batch_size):
         encoded[i, 0, :] = action_3d_to_policy(action_2d[i])
