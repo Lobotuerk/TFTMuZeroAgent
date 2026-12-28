@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-80: Canonical 3D Action Ingestion Unification and End-to-End Test Suite
+- **Status**: `completed`
+- **Component**: `Models/MuZero_torch_model.py`, `Models/tft_mcts.py`, `tests/test_pipeline_end_to_end_validation.py`
+- **Resolution**:
+  - Unified action representations across the entire repository to strictly use canonical 3D actions `[action_type, target_1, target_2]` as standard input to `recurrent_inference()` and `dynamics()`.
+  - In `TFTState.next_state()`, replaced redundant `.to_numpy()` 81D conversions with direct `move.to_env_action()`.
+  - In `MuZeroNetwork.dynamics()`, implemented pure GPU PyTorch one-hot projection (`torch.nn.functional.one_hot`) with bounded clamping, eliminating all NumPy roundtrips, CPU conversions, and branching dimensional checks.
+  - Added dedicated end-to-end validation test suite (`tests/test_pipeline_end_to_end_validation.py`) verifying pairwise uniqueness across all 7 action types, ReplayBuffer unroll slice integrity, and non-zero finite gradient flow through all network heads.
+- **Verification Metric**: Verified zero action collision; all 238 unit and integration tests passing in 39.86s.
+
 ### TASK-79: Fix MCTS Recurrent Action Double-Encoding Corruption in Dynamics Network
 - **Status**: `completed`
 - **Component**: `Models/MuZero_torch_model.py`, `tests/test_model_refactor.py`
