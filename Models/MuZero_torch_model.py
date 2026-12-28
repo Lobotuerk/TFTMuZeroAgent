@@ -65,27 +65,15 @@ def dcord_to_2dcord(dcord):
         y = (dcord - x) // 7
         return x, y
 
-def action_to_3d(action):
-    """Normalize action into canonical one-hot tensor (batch_size, 1, policy_size) for dynamics network."""
+def action_to_one_hot(action):
+    """Ensure action is in canonical one-hot format (batch, 81) for dynamics network."""
     from Models.action_conversion import action_3d_to_policy
     arr = np.asarray(action, dtype=np.float32)
-    policy_size = config.ACTION_CONCAT_SIZE  # 81
+    if arr.shape[-1] == config.ACTION_CONCAT_SIZE:
+        return arr.reshape(-1, config.ACTION_CONCAT_SIZE)
+    return np.array([action_3d_to_policy(a) for a in np.atleast_2d(arr)], dtype=np.float32)
 
-    # If action is already a one-hot policy vector (size 81), pass directly without corrupting
-    if arr.ndim == 1 and arr.size == policy_size:
-        return arr.reshape(1, 1, policy_size)
-    if arr.ndim == 2 and arr.shape[-1] == policy_size:
-        return arr.reshape(arr.shape[0], 1, policy_size)
-    if arr.ndim == 3 and arr.shape[-1] == policy_size:
-        return arr
-
-    # Otherwise, it is in 3D integer format [type, target_1, target_2]:
-    action_2d = np.atleast_2d(action)
-    batch_size = action_2d.shape[0]
-    encoded = np.zeros((batch_size, 1, policy_size), dtype=np.float32)
-    for i in range(batch_size):
-        encoded[i, 0, :] = action_3d_to_policy(action_2d[i])
-    return encoded
+action_to_3d = action_to_one_hot  # Alias for backward compatibility
 
 def dict_to_cpu(dictionary):
     cpu_dict = {}
@@ -219,15 +207,16 @@ class MuZeroNetwork(AbstractNetwork):
         else:
             hidden_state = hidden_state.to(device)
 
-        # Convert action to numpy if it's a tensor
         if isinstance(action, torch.Tensor):
-            action_np = action.detach().cpu().numpy()
+            if action.shape[-1] == config.ACTION_CONCAT_SIZE:
+                action_one_hot = action.reshape(-1, config.ACTION_CONCAT_SIZE).float().to(device)
+            else:
+                action_np = action.detach().cpu().numpy()
+                action_one_hot = torch.from_numpy(action_to_one_hot(action_np)).float().to(device)
         else:
-            action_np = action
+            action_one_hot = torch.from_numpy(action_to_one_hot(action)).float().to(device)
 
-        cube_action = torch.from_numpy(action_to_3d(action_np)).float().to(device)
-
-        next_hidden_state = self.dynamics_network(hidden_state, cube_action)
+        next_hidden_state = self.dynamics_network(hidden_state, action_one_hot)
 
         # Synthesize zero reward (terminal-only environment; value head predicts expected final outcome)
         reward = torch.zeros(next_hidden_state.shape[0], 1, device=next_hidden_state.device)
@@ -949,7 +938,8 @@ class DynNetwork(torch.nn.Module):
         self.layer_sizes = layer_sizes
 
     def forward(self, x, action):
-        action = torch.squeeze(action, dim=1)
+        if action.dim() == 3:
+            action = action.squeeze(1)
         x = torch.cat((x, action), dim=1)
         x = self.relu(self.dense1(x))
         for i in range(len(self.layer_sizes)):
