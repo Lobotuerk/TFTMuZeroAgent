@@ -207,14 +207,25 @@ class MuZeroNetwork(AbstractNetwork):
         else:
             hidden_state = hidden_state.to(device)
 
-        if isinstance(action, torch.Tensor):
-            if action.shape[-1] == config.ACTION_CONCAT_SIZE:
-                action_one_hot = action.reshape(-1, config.ACTION_CONCAT_SIZE).float().to(device)
-            else:
-                action_np = action.detach().cpu().numpy()
-                action_one_hot = torch.from_numpy(action_to_one_hot(action_np)).float().to(device)
+        # Canonical format: action is [batch, 3] discrete action [type, t1, t2]
+        action_tensor = torch.as_tensor(action, device=device)
+        if action_tensor.ndim == 1:
+            action_tensor = action_tensor.unsqueeze(0)
+        elif action_tensor.ndim == 3:
+            action_tensor = action_tensor.squeeze(1)
+
+        if action_tensor.shape[-1] == 3:
+            # Native PyTorch one-hot encoding with bound clamping: 7 + 37 + 37 = 81
+            act_long = action_tensor.long()
+            a_type_idx = torch.clamp(act_long[:, 0], 0, config.ACTION_DIM[0] - 1)
+            a_t1_idx = torch.clamp(act_long[:, 1], 0, config.ACTION_DIM[1] - 1)
+            a_t2_idx = torch.clamp(act_long[:, 2], 0, config.ACTION_DIM[2] - 1)
+            a_type = torch.nn.functional.one_hot(a_type_idx, num_classes=config.ACTION_DIM[0]).float()
+            a_t1 = torch.nn.functional.one_hot(a_t1_idx, num_classes=config.ACTION_DIM[1]).float()
+            a_t2 = torch.nn.functional.one_hot(a_t2_idx, num_classes=config.ACTION_DIM[2]).float()
+            action_one_hot = torch.cat([a_type, a_t1, a_t2], dim=-1)
         else:
-            action_one_hot = torch.from_numpy(action_to_one_hot(action)).float().to(device)
+            action_one_hot = action_tensor.float()
 
         next_hidden_state = self.dynamics_network(hidden_state, action_one_hot)
 

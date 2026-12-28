@@ -477,9 +477,10 @@ class TFTState(MCTS_StateBase):
 
     def next_state(self, move: TFTMove) -> 'TFTState':
         """Apply a move to get the next game state."""
+        action_3d = move.to_env_action()
         if self.network is not None:
             if self.batch_queue is not None:
-                res = self.batch_queue.predict(self.hidden_state, move.to_numpy())
+                res = self.batch_queue.predict(self.hidden_state, action_3d)
                 new_hidden = res["hidden_state"]
                 precomputed = {
                     "hidden_state": new_hidden,
@@ -501,7 +502,7 @@ class TFTState(MCTS_StateBase):
                 else:
                     input_obs = torch.tensor(self.hidden_state, dtype=torch.float32).unsqueeze(0).to(device)
                 
-                network_output = self.network.recurrent_inference(input_obs, move.to_numpy())
+                network_output = self.network.recurrent_inference(input_obs, action_3d)
                 new_hidden = network_output["hidden_state"].squeeze(0).detach()
                 
                 precomputed = None
