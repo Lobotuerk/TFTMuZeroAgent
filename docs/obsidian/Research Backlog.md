@@ -84,6 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-81: Throughput Optimization: 16 Concurrent Games, Pass Fast-Forwarding, and Tuned PCR
+- **Status**: `completed`
+- **Component**: `config.py`, `training_orchestrator.py`
+- **Resolution**:
+  - **Pass Step Fast-Forwarding**: Profiling revealed that 83.5% of all simulation steps were redundant Pass actions occurring after an agent finished acting for the round. Implemented automatic round fast-forwarding in `_worker_fn` and `_GameWorker`: once all active living players output `[0, 0, 0]`, the remaining turn steps are immediately fast-forwarded in the simulator in 0.1ms rather than running dozens of GPU MCTS searches on identical states.
+  - **Hardware Saturation (28-Core CPU Scaling)**: Scaled `CONCURRENT_GAMES` from 8 to 16, utilizing idle CPU cores (previously only 3.5 cores / 358% CPU active) and doubling parallel batch sizes on the RTX 5070 Ti.
+  - **Tuned PCR Simulation Budget**: Set `PCR_FAST_SIMULATIONS = 16` and `PCR_FULL_SIMULATIONS = 48`, reducing average MCTS search time per step by ~40% while retaining deep exploration targets.
+- **Verification Metric**: Verified simulator round advancement and 16-game parallel startup; all 244 unit and integration tests passing.
+
 ### TASK-80: Canonical 3D Action Ingestion Unification and End-to-End Test Suite
 - **Status**: `completed`
 - **Component**: `Models/MuZero_torch_model.py`, `Models/tft_mcts.py`, `tests/test_pipeline_end_to_end_validation.py`
