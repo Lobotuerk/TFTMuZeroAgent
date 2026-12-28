@@ -84,6 +84,18 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-79: Fix MCTS Recurrent Action Double-Encoding Corruption in Dynamics Network
+- **Status**: `completed`
+- **Component**: `Models/MuZero_torch_model.py`, `tests/test_model_refactor.py`
+- **Resolution**:
+  - Resolved critical action-encoding bug in `action_to_3d()`.
+  - Previously, `TFTMove.to_numpy()` emitted an already-encoded 81-dimensional one-hot vector, which `action_to_3d()` treated as a 3-element integer tuple `[action[0], action[1], action[2]]`.
+  - For actions with index $\ge 3$ (Level `[5, 2, 0]`, Item `[6, 0, 0]`, Reroll `[4, 0, 0]`), the first 3 floats of the 81D vector were `[0.0, 0.0, 0.0]`, causing `action_3d_to_policy([0, 0, 0])` to re-encode them as `Pass [0, 0, 0]`.
+  - In MCTS tree search, whenever the agent evaluated Leveling, Equipping, or Rerolling, it was actually evaluating Passing, returning flat identical rollout values ($v \approx 0.249$) and hiding the $+0.048$ winrate advantage of Leveling from the search tree.
+  - Fixed `action_to_3d()` to detect when an input is already an 81-dimensional policy vector and pass it through uncorrupted.
+  - Added unit test `test_action_to_3d_idempotent_and_accurate` covering both 3D integer tuples and 81D one-hot vectors across all 7 action types.
+- **Verification Metric**: Verified rollout value discrimination ($v(\text{Level}) = 0.2927$ vs $v(\text{Pass}) = 0.2448$); all 234 unit and integration tests passing.
+
 ### TASK-78: SOTA Undiscounted Returns (gamma=1.0), Deep Sets Opponent Pooling (28k->8k), and Action-Type Balanced MCTS Floor
 - **Status**: `completed`
 - **Component**: `config.py`, `Models/MuZero_torch_model.py`, `Models/MuZero_torch_agent.py`, `Models/tft_mcts.py`, `main.py`
