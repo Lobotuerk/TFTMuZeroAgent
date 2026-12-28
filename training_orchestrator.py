@@ -101,6 +101,22 @@ def _env_worker_main(env_id: int, conn):
 
             observations, rewards, terminated, _, infos = env.step(processed)
 
+            # Fast-forward remaining steps if every active living agent chose Pass [0, 0, 0]
+            all_passed = all(
+                processed.get(pid, [0, 0, 0])[0] == 0
+                for pid in env.possible_agents
+                if not terminated.get(pid, False)
+            )
+            if all_passed and not all(terminated.values()):
+                actions_taken = getattr(env, 'actions_taken', 0)
+                if actions_taken > 0:
+                    remaining = config.ACTIONS_PER_TURN - actions_taken
+                    pass_acts = {pid: [0, 0, 0] for pid in env.possible_agents}
+                    for _ in range(remaining):
+                        observations, rewards, terminated, _, infos = env.step(pass_acts)
+                        if all(terminated.values()):
+                            break
+
             try:
                 game_round_obj = getattr(env, 'game_round', None)
                 if game_round_obj is not None:
@@ -305,6 +321,22 @@ class _GameWorker:
                 t0_prof = time.time()
                 t0_metrics = time.perf_counter()
                 observations, rewards, terminated, _, infos = env.step(actions)
+
+                # Fast-forward remaining steps if every active living agent chose Pass [0, 0, 0]
+                all_passed = all(
+                    actions.get(pid, [0, 0, 0])[0] == 0
+                    for pid in env.possible_agents
+                    if not terminated.get(pid, False)
+                )
+                if all_passed and not all(terminated.values()):
+                    actions_taken = getattr(env, 'actions_taken', 0)
+                    if actions_taken > 0:
+                        remaining = config.ACTIONS_PER_TURN - actions_taken
+                        pass_acts = {pid: [0, 0, 0] for pid in env.possible_agents}
+                        for _ in range(remaining):
+                            observations, rewards, terminated, _, infos = env.step(pass_acts)
+                            if all(terminated.values()):
+                                break
                 if self.profiling:
                     self.profiling.record_env_step(time.time() - t0_prof)
                 if self.metrics_collector:
