@@ -467,39 +467,72 @@ class EnhancedAgentManager:
                           terminated: Dict[str, bool],
                           game_id: str = "") -> Dict[str, Any]:
         t0 = time.perf_counter()
-        tasks = []
-        player_ids = []
+        actions = {}
+
+        # Group observations by agent type for direct, zero-overhead batching
+        agent_batches = defaultdict(list)
         for player_id, obs in observations.items():
             unique_pid = f"{game_id}_{player_id}" if game_id else player_id
             agent_type = self.player_to_agent.get(unique_pid) or self.player_to_agent.get(player_id)
             if agent_type is None:
                 continue
             mask = obs.get('action_mask', np.ones(sum(config.ACTION_DIM), dtype=bool))
-            agent_instance = self.agents.get(agent_type)
-            if agent_instance is not None and not hasattr(agent_instance, 'model'):
-                flat_obs = self.batch_processor._obs_to_flat(obs['tensor'])
-                async def _non_nn_action(a, o, m, p):
-                    return a.batch_select_action([o], [m], player_ids=[p])
-                raw_task = _non_nn_action(agent_instance, flat_obs, mask, unique_pid)
-                tasks.append(self._measure_task(raw_task, player_id))
-            else:
-                task = self.batch_processor.request_action(
-                    agent_type,
-                    obs['tensor'],
-                    mask,
-                    rewards.get(player_id, 0.0),
-                    terminated.get(player_id, False),
-                    player_id=unique_pid,
-                )
-                tasks.append(self._measure_task(task, player_id))
-            player_ids.append(player_id)
+            flat_obs = self.batch_processor._obs_to_flat(obs['tensor'])
+            rew = rewards.get(player_id, 0.0)
+            term = terminated.get(player_id, False)
+            agent_batches[agent_type].append((player_id, unique_pid, flat_obs, mask, rew, term))
 
-        results = await asyncio.gather(*tasks)
+        for agent_type, items in agent_batches.items():
+            agent_instance = self.agents.get(agent_type)
+            if agent_instance is None:
+                for p, _, _, _, _, _ in items:
+                    actions[p] = [0, 0, 0]
+                continue
+
+            pids = [item[0] for item in items]
+            unique_pids = [item[1] for item in items]
+            obs_list = [item[2] for item in items]
+            masks = [item[3] for item in items]
+            rews = [item[4] for item in items]
+            terms = [item[5] for item in items]
+
+            t_batch_start = time.perf_counter()
+            if not hasattr(agent_instance, 'model'):
+                try:
+                    acts = agent_instance.batch_select_action(obs_list, masks, player_ids=unique_pids)
+                    for p, act in zip(pids, acts):
+                        actions[p] = act
+                except Exception:
+                    for p in pids:
+                        actions[p] = [0, 0, 0]
+            else:
+                loop = asyncio.get_running_loop()
+                def _infer():
+                    return agent_instance.batch_select_action(
+                        obs_list, masks,
+                        rewards=rews,
+                        terminated=terms,
+                        player_ids=unique_pids
+                    )
+                try:
+                    acts = await asyncio.wait_for(
+                        loop.run_in_executor(self.batch_processor.executor, _infer),
+                        timeout=12.0
+                    )
+                    for p, act in zip(pids, acts):
+                        actions[p] = act
+                except Exception:
+                    for p in pids:
+                        actions[p] = [0, 0, 0]
+
+            elapsed_batch = time.perf_counter() - t_batch_start
+            for p in pids:
+                self.last_action_times[p] = elapsed_batch / max(1, len(pids))
 
         if self.metrics_collector:
             self.metrics_collector.record("get_actions_total", time.perf_counter() - t0)
 
-        return {pid: result for pid, result in zip(player_ids, results)}
+        return actions
 
     def get_performance_stats(self) -> Dict[str, Any]:
         return self.batch_processor.get_performance_stats()
