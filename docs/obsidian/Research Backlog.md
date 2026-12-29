@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-87: Direct Batched Inference Execution and Elimination of Event-Loop Queue Deadlocks
+- **Status**: `completed`
+- **Component**: `Models/agent_manager.py`
+- **Resolution**:
+  - Identified the root cause of the 4-hour stall: `EnhancedAgentManager.get_actions()` was splitting ready 8-player observation batches into individual single-item requests, pushing them into an `asyncio.Queue()`, and spawning background tasks to re-assemble them.
+  - In Python asyncio, `asyncio.Queue` is strictly thread-unsafe and event-loop bound. Under high-load multi-threaded execution across workers and evaluation tasks, `queue.get()` raised `RuntimeError: <Queue> is bound to a different event loop`, silently crashing `_process_batch`.
+  - Replaced the fragmented queue mechanism in `EnhancedAgentManager.get_actions()` with direct, zero-overhead batching: groups incoming observations by `agent_type` and dispatches them directly to `batch_select_action()` in the GPU thread pool executor.
+  - Eliminates all `asyncio.Queue` deadlocks, unresolved futures, and cross-event-loop exceptions.
+- **Verification Metric**: Verified multi-event-loop execution across 40 steps; all 244 unit and integration tests passing.
+
 ### TASK-86: Subprocess Pass Caching Activation and 2-MCTS Agent Lobby Rebalancing
 - **Status**: `completed`
 - **Component**: `training_orchestrator.py`, `main.py`
