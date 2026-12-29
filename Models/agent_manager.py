@@ -132,7 +132,7 @@ class BatchInferenceServer:
             )
 
         try:
-            return await asyncio.wait_for(request.future, timeout=8.0)
+            return await asyncio.wait_for(request.future, timeout=25.0)
         except Exception:
             return [0, 0, 0]
 
