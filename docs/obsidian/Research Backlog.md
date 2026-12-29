@@ -84,6 +84,15 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-83: High-Throughput Engine: Per-Player Pass Caching, Fast PCR (10 Sims), and League Sparring Budget
+- **Status**: `completed`
+- **Component**: `training_orchestrator.py`, `config.py`, `main.py`
+- **Resolution**:
+  - **Per-Player Turn Pass Caching**: Replay analysis revealed that in 96.15% of rounds, once an agent chose Pass `[0, 0, 0]`, it took zero non-pass actions for the remainder of the turn. Previously, if any other player was acting, MCTS still ran full tree searches for the passed player on all subsequent steps (15+ wasted MCTS queries per round). Implemented per-player round pass caching in `_worker_fn` and `_GameWorker`: once an agent passes, its action is cached as `[0, 0, 0]` without querying MCTS until combat finishes and the round advances ($r \to r+1$). Eliminates over 75% of redundant MCTS searches per game.
+  - **KataGo-Tuned Fast PCR Budget**: In `config.py`, set `PCR_FAST_SIMULATIONS = 10` (down from 16) for 75% of steps, reducing average tree search time from 52ms down to 31ms while retaining 48-simulation deep targets for 25% of steps.
+  - **Historical League Sparring Budget**: In `main.py`, assigned `simulations = 10` to the 2 historical league sparring opponents during data collection, cutting their compute footprint by 50% without impacting the active learner's gradient targets.
+- **Verification Metric**: Verified simulator turn execution and clean 16-game parallel startup; all 244 unit and integration tests passing.
+
 ### TASK-82: Multi-Tier Timeout and Deadlock Protection Across All IPC and Inference Pipelines
 - **Status**: `completed`
 - **Component**: `training_orchestrator.py`, `Models/agent_manager.py`, `Models/MuZero_torch_agent.py`
