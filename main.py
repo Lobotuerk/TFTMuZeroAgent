@@ -564,13 +564,13 @@ async def local_mode(args):
         agent_name="League_Champion_1",
         global_buffer=orch.global_buffer,
         training=False,
-        simulations=config.COLLECTION_SIMULATIONS,
+        simulations=10,  # SOTA Fast Sparring Budget (10 sims)
     )
     league_agent_2 = MuZeroAgent(
         agent_name="League_Champion_2",
         global_buffer=orch.global_buffer,
         training=False,
-        simulations=config.COLLECTION_SIMULATIONS,
+        simulations=10,  # SOTA Fast Sparring Budget (10 sims)
     )
 
     def _refresh_league_opponents():
