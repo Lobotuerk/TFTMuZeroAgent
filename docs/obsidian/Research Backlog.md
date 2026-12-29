@@ -84,6 +84,14 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-86: Subprocess Pass Caching Activation and 2-MCTS Agent Lobby Rebalancing
+- **Status**: `completed`
+- **Component**: `training_orchestrator.py`, `main.py`
+- **Resolution**:
+  - Identified why throughput hovered around 1.2 g/m: the per-player turn pass caching logic had been applied to in-process `_GameWorker.run_game`, but the 16 multiprocessing worker subprocesses in `_worker_fn` were still querying MCTS on every step of the round for all agents. Activated `passed_this_round` filtering and round fast-forwarding directly inside `_worker_fn`.
+  - Rebalanced self-play data collection lobbies from 4 neural MCTS agents down to 2 neural MCTS agents (1 Active Learner + 1 Historical League Champion + 6 SOTA Meta Archetype Bots). Halves total MCTS calls per step across all 16 parallel environments (from 64 down to 32 agents) while increasing meta composition quality and diversity.
+- **Verification Metric**: Verified 1 learner + 1 league + 6 meta bot lobby registration; all 244 unit and integration tests passing.
+
 ### TASK-85: End-to-End System Performance Profiling and Step 0 Warmup Hardening
 - **Status**: `completed`
 - **Component**: `Models/agent_manager.py`, `training_orchestrator.py`, `main.py`
