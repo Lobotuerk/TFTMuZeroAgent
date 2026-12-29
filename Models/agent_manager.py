@@ -131,7 +131,10 @@ class BatchInferenceServer:
                 self._process_batch(agent_type)
             )
 
-        return await request.future
+        try:
+            return await asyncio.wait_for(request.future, timeout=8.0)
+        except Exception:
+            return [0, 0, 0]
 
     def get_performance_stats(self) -> Dict[str, Any]:
         stats = {}

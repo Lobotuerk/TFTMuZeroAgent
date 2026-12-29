@@ -74,14 +74,18 @@ def _env_worker_main(env_id: int, conn):
 
             conn.send(('infer', observations, float_rewards, terminated))
 
-            try:
-                msg = conn.recv()
-            except (EOFError, BrokenPipeError, OSError):
-                return
-            if not msg or msg[0] in ('stop', 'pause'):
-                return
+            # Strict 15s timeout: if parent process does not respond, fallback to pass actions
+            if not conn.poll(timeout=15.0):
+                actions = {pid: [0, 0, 0] for pid in env.possible_agents}
+            else:
+                try:
+                    msg = conn.recv()
+                except (EOFError, BrokenPipeError, OSError):
+                    return
+                if not msg or msg[0] in ('stop', 'pause'):
+                    return
+                actions = msg[1]
 
-            actions = msg[1]
             if actions is None or not isinstance(actions, dict):
                 actions = {pid: [0, 0, 0] for pid in env.possible_agents}
 
@@ -145,6 +149,8 @@ def _env_worker_main(env_id: int, conn):
 
         conn.send(('done', scores, round_durations))
 
+        if not conn.poll(timeout=15.0):
+            return
         try:
             msg = conn.recv()
         except (EOFError, BrokenPipeError, OSError):
@@ -153,6 +159,8 @@ def _env_worker_main(env_id: int, conn):
             return
         elif msg[0] == 'pause':
             while True:
+                if not conn.poll(timeout=15.0):
+                    return
                 try:
                     msg2 = conn.recv()
                 except (EOFError, BrokenPipeError, OSError):
@@ -573,7 +581,7 @@ class _MultiProcessEnvManager:
                             observations, rewards, terminated,
                             game_id=cur_game_id,
                         ),
-                        timeout=120.0
+                        timeout=12.0
                     )
                     if self.metrics_collector:
                         self.metrics_collector.record("mp_inference_wait", time.perf_counter() - t0)
@@ -667,7 +675,7 @@ class _MultiProcessEnvManager:
                             observations, rewards, terminated,
                             game_id=f"eval_env_{env_id}_{games_done}",
                         ),
-                        timeout=30.0
+                        timeout=12.0
                     )
                     conn.send(('actions', actions))
                 except Exception:

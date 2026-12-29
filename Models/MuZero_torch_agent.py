@@ -195,8 +195,14 @@ class MuZeroAgent(BaseAgent):
         # games in the batch to hit the BlockingBatchInferenceQueue simultaneously, 
         # creating massive GPU batch sizes and eliminating the sequential bottleneck.
         with concurrent.futures.ThreadPoolExecutor(max_workers=batch_size) as executor:
-            # Map returns an iterator, converting to list forces execution and gathers results in order
-            results = list(executor.map(run_mcts_item, range(batch_size)))
+            futures = [executor.submit(run_mcts_item, i) for i in range(batch_size)]
+            results = []
+            for f in futures:
+                try:
+                    res = f.result(timeout=6.0)
+                except Exception:
+                    res = ([0, 0, 0], np.zeros(config.ACTION_CONCAT_SIZE, dtype=np.float32), 0.5)
+                results.append(res)
 
         return results
 
