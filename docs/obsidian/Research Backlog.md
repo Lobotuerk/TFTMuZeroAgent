@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-84: Parallel MCTS Acceleration: Central Shared GPU Batch Queue and Thread De-Oversubscription
+- **Status**: `completed`
+- **Component**: `Models/MCTS_torch.py`
+- **Resolution**:
+  - **Central GPU Batch Queue Unification**: Audited MCTS parallelization and discovered that `EnhancedMCTS.get_batch_queue(game_id)` was creating isolated batch queues for each environment. Because each environment only had 1 active MCTS thread, every single recurrent GPU inference in tree search was running sequentially with `batch_size = 1` ($1\%$ GPU utilization).
+  - Unified all 16 concurrent environments and 64 agents into the central `self.batch_queue`. Leaf evaluations from all concurrent trees now merge into single GPU batches of 16–32 on the RTX 5070 Ti Tensor Cores.
+  - **Benchmarked Speedup**: 16 concurrent MCTS searches dropped from **2,727.04 ms down to 784.47 ms** (**3.48× faster** tree search throughput).
+  - **Thread De-Oversubscription**: Set `state.mcts_agent.num_search_threads = 1` per agent, reducing total active C++ threads from 256 down to 64 and eliminating severe mutex lock contention on the 28-core CPU.
+- **Verification Metric**: Benchmarked 3.48× speedup; all 244 unit and integration tests passing.
+
 ### TASK-83: High-Throughput Engine: Per-Player Pass Caching, Fast PCR (10 Sims), and League Sparring Budget
 - **Status**: `completed`
 - **Component**: `training_orchestrator.py`, `config.py`, `main.py`
