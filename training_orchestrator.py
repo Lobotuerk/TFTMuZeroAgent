@@ -68,15 +68,45 @@ def _env_worker_main(env_id: int, conn):
         round_start_time = time.time()
         last_round = None
         round_durations = []
+        passed_this_round = set()
 
         while not all(terminated.values()):
+            try:
+                game_round_obj = getattr(env, 'game_round', None)
+                cur_r = getattr(game_round_obj, 'current_round', None) if game_round_obj else None
+                if cur_r != last_round:
+                    passed_this_round.clear()
+            except Exception:
+                pass
+
             float_rewards = {k: float(v) for k, v in rewards.items()}
 
-            conn.send(('infer', observations, float_rewards, terminated))
+            # Only query inference for active living agents who have NOT yet chosen Pass this round
+            active_pids = [
+                pid for pid in env.possible_agents
+                if not terminated.get(pid, False) and pid not in passed_this_round
+            ]
+
+            if not active_pids:
+                actions_taken = getattr(env, 'actions_taken', 0)
+                if actions_taken > 0:
+                    remaining = config.ACTIONS_PER_TURN - actions_taken
+                    pass_acts = {pid: [0, 0, 0] for pid in env.possible_agents}
+                    for _ in range(remaining):
+                        observations, rewards, terminated, _, infos = env.step(pass_acts)
+                        if all(terminated.values()):
+                            break
+                    passed_this_round.clear()
+                    continue
+                to_query_obs = observations
+            else:
+                to_query_obs = {pid: observations[pid] for pid in active_pids if pid in observations}
+
+            conn.send(('infer', to_query_obs, float_rewards, terminated))
 
             # Strict 30s timeout: if parent process does not respond, fallback to pass actions
             if not conn.poll(timeout=30.0):
-                actions = {pid: [0, 0, 0] for pid in env.possible_agents}
+                queried_actions = {pid: [0, 0, 0] for pid in active_pids}
             else:
                 try:
                     msg = conn.recv()
@@ -84,24 +114,22 @@ def _env_worker_main(env_id: int, conn):
                     return
                 if not msg or msg[0] in ('stop', 'pause'):
                     return
-                actions = msg[1]
-
-            if actions is None or not isinstance(actions, dict):
-                actions = {pid: [0, 0, 0] for pid in env.possible_agents}
+                queried_actions = msg[1] if msg[1] is not None else {}
 
             processed = {}
-            for pid, action in actions.items():
-                if terminated.get(pid, True):
+            for pid in env.possible_agents:
+                if terminated.get(pid, True) or pid in passed_this_round:
                     processed[pid] = [0, 0, 0]
-                    continue
-                try:
-                    arr = np.asarray(action).flatten()
-                    if arr.size >= 3:
-                        processed[pid] = [int(x) for x in arr]
-                    else:
-                        processed[pid] = [0, 0, 0]
-                except Exception:
-                    processed[pid] = [0, 0, 0]
+                else:
+                    raw_act = queried_actions.get(pid, [0, 0, 0])
+                    try:
+                        arr = np.asarray(raw_act).flatten()
+                        act_list = [int(x) for x in arr] if arr.size >= 3 else [0, 0, 0]
+                    except Exception:
+                        act_list = [0, 0, 0]
+                    processed[pid] = act_list
+                    if act_list[0] == 0:
+                        passed_this_round.add(pid)
 
             observations, rewards, terminated, _, infos = env.step(processed)
 

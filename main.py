@@ -584,18 +584,19 @@ async def local_mode(args):
 
     _refresh_league_opponents()
 
-    # Sample 4 diverse Set 4 meta-archetype heuristic opponents (eliminating random bots)
-    archetype_bots = get_random_meta_archetype_agents(4)
+    # Sample 6 diverse Set 4 meta-archetype heuristic opponents (eliminating random bots)
+    archetype_bots = get_random_meta_archetype_agents(6)
     print(f"[Meta Lobby] Sampled Archetypes: {[b.agent_type for b in archetype_bots]}")
 
     collection_configs = [
-        (orch.current_model, 2),       # 2 Active learning agents
-        (league_agent_1, 1),           # Historical tournament champion 1
-        (league_agent_2, 1),           # Historical tournament champion 2
+        (orch.current_model, 1),       # 1 Active learning agent
+        (league_agent_1, 1),           # Historical tournament champion
         (archetype_bots[0], 1),        # Meta archetype 1
         (archetype_bots[1], 1),        # Meta archetype 2
         (archetype_bots[2], 1),        # Meta archetype 3
         (archetype_bots[3], 1),        # Meta archetype 4
+        (archetype_bots[4], 1),        # Meta archetype 5
+        (archetype_bots[5], 1),        # Meta archetype 6
     ]
     orch.agent_manager, _ = create_custom_agent_setup(collection_configs, global_buffer=orch.global_buffer)
     num_workers = cfg.concurrent_games if cfg.concurrent_games > 0 else 4
@@ -650,8 +651,8 @@ async def local_mode(args):
         orch.agent_manager.create_fresh_game_lobby(
             game_id=game_id,
             learner=orch.current_model,
-            league_agents=[league_agent_1, league_agent_2],
-            learner_count=2,
+            league_agents=[league_agent_1],
+            learner_count=1,
         )
 
     collector_task = asyncio.create_task(
