@@ -84,6 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-82: Multi-Tier Timeout and Deadlock Protection Across All IPC and Inference Pipelines
+- **Status**: `completed`
+- **Component**: `training_orchestrator.py`, `Models/agent_manager.py`, `Models/MuZero_torch_agent.py`
+- **Resolution**:
+  - Identified that worker subprocesses and asynchronous batch inference futures lacked hard timeout bounds, allowing thread starvation or dropped IPC messages to cause indefinite deadlocks during extended training runs.
+  - **Worker IPC Pipe Timeout**: Added `conn.poll(timeout=15.0)` to `_worker_fn` before calling blocking `conn.recv()`. If the parent process does not respond within 15 seconds, the worker falls back to `[0, 0, 0]` and continues stepping instead of hanging in kernel pipe read.
+  - **Batch Server Future Timeout**: Wrapped `request.future` in `asyncio.wait_for(timeout=8.0)` in `BatchInferenceServer.request_action()` with canonical pass action fallback.
+  - **MCTS Thread Executor Timeout**: Wrapped individual thread execution in `MuZeroAgent.batch_select_action()` with `future.result(timeout=6.0)` to ensure hanging C++ tree searches cannot block the ThreadPoolExecutor.
+  - **Parent Process Timeout**: Reduced IPC `get_actions()` wait timeout in `_handle_env` from 120s down to 12s with immediate pass fallback.
+- **Verification Metric**: Verified non-blocking execution across 16 parallel environments; all 244 unit and integration tests passing.
+
 ### TASK-81: Throughput Optimization: 16 Concurrent Games, Pass Fast-Forwarding, and Tuned PCR
 - **Status**: `completed`
 - **Component**: `config.py`, `training_orchestrator.py`
