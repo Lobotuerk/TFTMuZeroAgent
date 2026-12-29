@@ -82,22 +82,12 @@ class EnhancedMCTS:
             'average_depth': 0
         }
     
-    def get_batch_queue(self, game_id: str) -> BlockingBatchInferenceQueue:
-        """Get or create the dynamic batch queue for a specific game."""
-        with self.batch_queues_lock:
-            if game_id not in self.batch_queues:
-                threshold = getattr(config, 'BATCHED_INFERENCE_THRESHOLD', 64)
-                self.batch_queues[game_id] = BlockingBatchInferenceQueue(
-                    network=self.network,
-                    batch_size=threshold,
-                    timeout_seconds=0.003,
-                )
-            return self.batch_queues[game_id]
+    def get_batch_queue(self, game_id: str = "") -> BlockingBatchInferenceQueue:
+        """Return the central high-throughput GPU batch queue shared across all concurrent games."""
+        return self.batch_queue
 
     def cleanup_game(self, game_id: str):
-        with self.batch_queues_lock:
-            if game_id in self.batch_queues:
-                del self.batch_queues[game_id]
+        pass
 
     def _get_local_state(self):
         """Ensure thread-local variables are initialized."""
@@ -175,6 +165,8 @@ class EnhancedMCTS:
             max_iter=state.num_simulations,
             max_seconds=self.mcts_max_seconds
         )
+        # Dedicated 1 thread per agent to prevent thread oversubscription across 16 concurrent games
+        state.mcts_agent.num_search_threads = 1
         
         # Generate move using PyMCTS
         best_move = state.mcts_agent.genmove(None)
