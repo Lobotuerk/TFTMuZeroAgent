@@ -680,6 +680,8 @@ async def local_mode(args):
             for t in orch.agent_manager.last_action_times.values():
                 if t > 0:
                     action_latencies.append(t)
+            if len(action_latencies) > 200:
+                action_latencies = action_latencies[-100:]
 
             trained_any = False
             train_steps_this_cycle = 0
@@ -702,6 +704,8 @@ async def local_mode(args):
                 ema_model.update_parameters(orch.current_model.model)
                 loss_val = loss.item() if hasattr(loss, 'item') else float(loss)
                 loss_history.append(loss_val)
+                if len(loss_history) > 200:
+                    loss_history = loss_history[-100:]
 
                 if orch.training_step % cfg.sync_steps == 0:
                     _save_latest()

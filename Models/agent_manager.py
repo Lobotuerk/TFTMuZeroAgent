@@ -232,6 +232,9 @@ class BatchInferenceServer:
 
         self.inference_times[type(agent)].append(time.perf_counter() - start_time)
         self.batch_sizes[type(agent)].append(len(requests))
+        if len(self.inference_times[type(agent)]) > 200:
+            self.inference_times[type(agent)] = self.inference_times[type(agent)][-100:]
+            self.batch_sizes[type(agent)] = self.batch_sizes[type(agent)][-100:]
 
         if self.metrics_collector:
             self.metrics_collector.record("gpu_inference_total", time.perf_counter() - start_time)
