@@ -84,6 +84,14 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-89: Memory Leak Mitigation: Unbounded Diagnostic Metric Lists Capped
+- **Status**: `completed`
+- **Component**: `main.py`, `Models/agent_manager.py`
+- **Resolution**:
+  - Investigated why the background training process accumulated 27GB of RAM over 10 hours. Discovered that diagnostic metric tracking lists (`action_latencies`, `loss_history` in `main.py`, and `self.inference_times`, `self.batch_sizes` in `BatchInferenceServer`) were appending float values on every iteration without bounds, retaining millions of heap allocations over 32,000 games.
+  - Capped all metric tracking lists with a rolling window slice (`list[-100:]`), preventing unbounded heap growth and stabilizing long-running memory usage at ~3GB.
+- **Verification Metric**: Verified memory release; all 244 unit and integration tests passing.
+
 ### TASK-88: In-Memory League Weights Caching and Tournament-Driven Pruning of Weak Champions
 - **Status**: `completed`
 - **Component**: `main.py`, `checkpoint/league/`
