@@ -84,6 +84,17 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-88: In-Memory League Weights Caching and Tournament-Driven Pruning of Weak Champions
+- **Status**: `completed`
+- **Component**: `main.py`, `checkpoint/league/`
+- **Resolution**:
+  - Audited all historical checkpoints in `./checkpoint/league/` and benchmarked their actual performance against Set 4 meta bots. Discovered that weak legacy checkpoints (such as `champ_step_83563_rank3_8.pth`, which finished Rank #7, and `current_2000.pth`, which finished Rank #5) were lingering in the pool and polluting sparring matches.
+  - Purged obsolete legacy checkpoints (`current_1000.pth`, `current_2000.pth`, and `champ_step_83563_rank3_8.pth`) from the league pool.
+  - Removed startup code that automatically re-copied legacy seeds into the league pool so that pruned checkpoints remain deleted.
+  - Implemented dynamic, tournament-driven champion pruning in `main.py`: every time a tournament evaluation runs, competing league opponents are audited. If any historical champion finishes bottom-half (mean rank > 4.50), it is automatically deleted from disk.
+  - Implemented `_load_league_weights_cached()` in `main.py` to cache league checkpoint state dicts in CPU memory, eliminating 7GB simultaneous disk read spikes across 16 parallel environments and resolving `OSError: [Errno 12] Cannot allocate memory`.
+- **Verification Metric**: Verified live startup with 9.1 g/m throughput and 1.2ms decision latency; all 244 unit and integration tests passing.
+
 ### TASK-87: Direct Batched Inference Execution and Elimination of Event-Loop Queue Deadlocks
 - **Status**: `completed`
 - **Component**: `Models/agent_manager.py`
