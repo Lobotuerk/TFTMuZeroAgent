@@ -553,12 +553,7 @@ async def local_mode(args):
 
     # Initialize League Checkpoint Pool for Prioritized Fictitious Self-Play (PFSP)
     os.makedirs("./checkpoint/league", exist_ok=True)
-    import glob, shutil
-    for seed_ckpt in ["./checkpoint/current_1000", "./checkpoint/current_2000", "./checkpoint/model_1hour_trained.pth"]:
-        if os.path.isfile(seed_ckpt):
-            dest = f"./checkpoint/league/{os.path.basename(seed_ckpt)}.pth"
-            if not os.path.isfile(dest):
-                shutil.copy(seed_ckpt, dest)
+    import glob
 
     league_agent_1 = MuZeroAgent(
         agent_name="League_Champion_1",
@@ -573,13 +568,29 @@ async def local_mode(args):
         simulations=10,  # SOTA Fast Sparring Budget (10 sims)
     )
 
+    _LEAGUE_WEIGHTS_CACHE = {}
+
+    def _load_league_weights_cached(path: str):
+        if path not in _LEAGUE_WEIGHTS_CACHE:
+            try:
+                _LEAGUE_WEIGHTS_CACHE[path] = torch.load(path, map_location="cpu", weights_only=False)
+            except Exception:
+                return None
+        return _LEAGUE_WEIGHTS_CACHE[path]
+
     def _refresh_league_opponents():
         ckpts = glob.glob("./checkpoint/league/*.pth")
         if ckpts:
             c1 = random.choice(ckpts)
             c2 = random.choice(ckpts)
-            league_agent_1.load_weights(c1)
-            league_agent_2.load_weights(c2)
+            w1 = _load_league_weights_cached(c1)
+            w2 = _load_league_weights_cached(c2)
+            if w1 is not None:
+                league_agent_1.load_weights_from_state_dict(w1)
+                league_agent_1._current_ckpt = c1
+            if w2 is not None:
+                league_agent_2.load_weights_from_state_dict(w2)
+                league_agent_2._current_ckpt = c2
             print(f"[League] Active opponents: {os.path.basename(c1)} & {os.path.basename(c2)}")
 
     _refresh_league_opponents()
@@ -802,6 +813,28 @@ async def local_mode(args):
                         torch.save(ema_model.module.state_dict(), champ_path)
                         print(f"[League] Promoted new consistent champion to league pool: {champ_path} (Mean Rank: #{mean_place:.2f})", flush=True)
                         orch._prune_checkpoints("./checkpoint/league", "champ_*.pth", max_keep=8)
+
+                    # Dynamic League Pruning: Audit competing historical champions and delete underperformers (> 4.50)
+                    for lagent in [league_agent_1, league_agent_2]:
+                        l_places = []
+                        for er in eval_results:
+                            for pid, place in er.placements.items():
+                                if er.agent_mapping.get(pid) is lagent:
+                                    l_places.append(place)
+                        if l_places:
+                            l_mean = float(np.mean(l_places))
+                            ckpt_p = getattr(lagent, "_current_ckpt", None)
+                            if ckpt_p:
+                                print(f"  [League Audit] Opponent {os.path.basename(ckpt_p)} Tournament Mean Rank: #{l_mean:.2f}", flush=True)
+                                if l_mean > 4.50 and os.path.isfile(ckpt_p):
+                                    remaining = glob.glob("./checkpoint/league/*.pth")
+                                    if len(remaining) > 2:
+                                        try:
+                                            os.remove(ckpt_p)
+                                            _LEAGUE_WEIGHTS_CACHE.pop(ckpt_p, None)
+                                            print(f"  [League Pruned] DELETED weak champion {os.path.basename(ckpt_p)} (Mean Rank: #{l_mean:.2f} > 4.50)", flush=True)
+                                        except Exception as e:
+                                            print(f"  [League Pruned] Error removing {ckpt_p}: {e}", flush=True)
 
                 eval_mgr.shutdown()
                 orch.current_model.set_training(True)
