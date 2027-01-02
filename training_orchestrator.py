@@ -76,6 +76,10 @@ def _env_worker_main(env_id: int, conn):
                 cur_r = getattr(game_round_obj, 'current_round', None) if game_round_obj else None
                 if cur_r != last_round:
                     passed_this_round.clear()
+                    if last_round is not None:
+                        round_durations.append(time.time() - round_start_time)
+                    last_round = cur_r
+                    round_start_time = time.time()
             except Exception:
                 pass
 
@@ -148,21 +152,6 @@ def _env_worker_main(env_id: int, conn):
                         observations, rewards, terminated, _, infos = env.step(pass_acts)
                         if all(terminated.values()):
                             break
-
-            try:
-                game_round_obj = getattr(env, 'game_round', None)
-                if game_round_obj is not None:
-                    current_round = getattr(game_round_obj, 'current_round', None)
-                    if current_round is not None:
-                        if last_round is None:
-                            last_round = current_round
-                            round_start_time = time.time()
-                        elif current_round != last_round:
-                            round_durations.append(time.time() - round_start_time)
-                            last_round = current_round
-                            round_start_time = time.time()
-            except Exception:
-                pass
 
             for p in terminated:
                 if terminated[p]:
@@ -334,6 +323,13 @@ class _GameWorker:
                     cur_r = getattr(game_round_obj, 'current_round', None) if game_round_obj else None
                     if cur_r != last_round:
                         passed_this_round.clear()
+                        if last_round is not None:
+                            round_duration = time.time() - round_start_time
+                            if self.profiling:
+                                self.profiling.record_round(round_duration)
+                        last_round = cur_r
+                        self.current_round = cur_r
+                        round_start_time = time.time()
                 except Exception:
                     pass
 
