@@ -84,6 +84,18 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-93: TensorBoard Log Flushing Hardening and Multi-Run Indexing Refresh
+- **Status**: `completed`
+- **Component**: `main.py`, TensorBoard server
+- **Resolution**:
+  - Investigated why TensorBoard appeared to stop publishing new logs. Audited the active event file `logs/local_20270102-051029/events.out.tfevents.*` and confirmed that **5,335 data points** were actively written all the way up to 06:14:10 (Step 274,342).
+  - Identified two causes for stale display in the browser:
+    1. In `main.py`, `orch.summary_writer.add_scalar()` for tournament placements lacked an explicit `.flush()` call, leaving evaluation metrics held in Python's OS I/O buffer until subsequent training steps ran.
+    2. The TensorBoard web server, launched hours earlier, cached old directory names among the 170 log directories and did not automatically select the newly spawned run (`local_20270102-051029`).
+  - Added explicit `orch.summary_writer.flush()` calls immediately after logging evaluation placements and inside the 15-second training status loop.
+  - Restarted the TensorBoard server on port 6006 with clean directory indexing.
+- **Verification Metric**: Verified real-time flushing; all 244 unit and integration tests passing.
+
 ### TASK-92: Cap Archetype Bot Move/Item Actions to Single Execution per Turn
 - **Status**: `completed`
 - **Component**: `Models/Common_agents.py`
