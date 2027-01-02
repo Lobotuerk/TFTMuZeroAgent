@@ -716,6 +716,8 @@ async def local_mode(args):
 
             now = time.time()
             if now - last_report_time >= 15:
+                if orch.summary_writer is not None:
+                    orch.summary_writer.flush()
                 elapsed = now - start_time
                 recent_loss = float(np.mean(loss_history[-20:])) if loss_history else 0.0
                 buf_size = orch.global_buffer.get_gameplay_buffer_size()
@@ -803,6 +805,7 @@ async def local_mode(args):
                         smooth_eval_placement = 0.75 * smooth_eval_placement + 0.25 * mean_place
                     orch.summary_writer.add_scalar("evaluation/placement", mean_place, orch.training_step)
                     orch.summary_writer.add_scalar("evaluation/placement_ema", smooth_eval_placement, orch.training_step)
+                    orch.summary_writer.flush()
                     print(f"  >>> Step {orch.training_step} Tournament Placements ({len(muzero_placements)} Games): {muzero_placements} | Mean: #{mean_place:.2f} (Smoothed EMA: #{smooth_eval_placement:.2f}) of 8", flush=True)
 
                     rank_str = f"rank{mean_place:.1f}".replace(".", "_")
