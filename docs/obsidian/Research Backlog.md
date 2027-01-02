@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-92: Cap Archetype Bot Move/Item Actions to Single Execution per Turn
+- **Status**: `completed`
+- **Component**: `Models/Common_agents.py`
+- **Resolution**:
+  - Investigated why round fast-forwarding was blocked in tournament matches despite active pass caching. Replay analysis revealed that whenever a heuristic bot (like `WarlordAgent`) held units on its bench, `_generate_tactical_positioning_action()` emitted `[1, 0, 0]` (Move) on every single step of the turn (16 consecutive moves per round), even after the simulator had already marked `player.moved_this_turn = True`.
+  - Because at least one bot was continuously emitting `[1, 0, 0]`, `all_passed` remained `False` on every step, forcing the turn to run all 20 steps sequentially rather than fast-forwarding in 0.1ms.
+  - Implemented round-aware tracking in `BuyingAgent._select_action_impl()` using `turns_for_combat` reset detection: ensures tactical positioning `[1, 0, 0]` and item equipping `[6, 0, 0]` fire at most **once per round**, cleanly falling back to `[0, 0, 0]` thereafter.
+  - Enables all 8 players to reach Pass by step 3–4, instantly triggering simulator round fast-forwarding.
+- **Verification Metric**: Verified single-move execution per round; all 244 unit and integration tests passing.
+
 ### TASK-91: Fix Duplicate Round Tracker Overwrite Locking Agents into Auto-Pass
 - **Status**: `completed`
 - **Component**: `training_orchestrator.py`
