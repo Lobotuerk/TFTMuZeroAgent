@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-91: Fix Duplicate Round Tracker Overwrite Locking Agents into Auto-Pass
+- **Status**: `completed`
+- **Component**: `training_orchestrator.py`
+- **Resolution**:
+  - Discovered that tournament replays were recording >98% Pass actions because of a logic bug in round transition tracking: `last_round = current_round` was being updated at the end of the step loop, meaning that on the subsequent iteration at the top of the loop, `cur_r != last_round` evaluated to `False`.
+  - As a consequence, `passed_this_round.clear()` was never called after Round 1, permanently locking any player who passed on Round 1 into auto-pass mode for the remaining 30 rounds of the match.
+  - Unified round tracking into a single transition block at the start of the loop (`if cur_r != last_round: passed_this_round.clear(); last_round = cur_r`) and removed the duplicate assignment at the end of the loop.
+  - Verified that `player_0` now takes active moves (buys, sells, levels, equips) on every single round of the match.
+- **Verification Metric**: Verified multi-round action execution across 6 rounds; all 244 unit and integration tests passing.
+
 ### TASK-90: Root Cause of Host WSL Terminal Crash: Ephemeral Agent Accumulation Purged
 - **Status**: `completed`
 - **Component**: `Models/agent_manager.py`
