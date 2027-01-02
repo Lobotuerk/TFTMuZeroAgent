@@ -436,12 +436,24 @@ class EnhancedAgentManager:
         return mapping
 
     def clear_game_lobby(self, game_id: str):
-        """Clean up game-specific mapping when match concludes."""
+        """Clean up game-specific mapping and ephemeral agent instances when match concludes."""
         if game_id:
             prefix = f"{game_id}_"
             keys_to_del = [k for k in self.player_to_agent if k.startswith(prefix)]
+            ephemeral_agents = set()
             for k in keys_to_del:
-                del self.player_to_agent[k]
+                agent = self.player_to_agent.pop(k, None)
+                if agent and not hasattr(agent, 'model'):
+                    ephemeral_agents.add(agent)
+
+            for ag in ephemeral_agents:
+                self.agents.pop(ag, None)
+                self.batch_processor.agent_instances.pop(ag, None)
+                self.batch_processor.request_queues.pop(ag, None)
+                self.batch_processor._processing_locks.pop(ag, None)
+                task = self.batch_processor._processing_tasks.pop(ag, None)
+                if task and not task.done():
+                    task.cancel()
 
     def setup_agents(self, agent_configs: List[Tuple[Any, int]]):
         player_counter = 0
