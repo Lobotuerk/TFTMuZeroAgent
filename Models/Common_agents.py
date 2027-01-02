@@ -500,17 +500,28 @@ class BuyingAgent(BaseAgent):
             if unit_name and unit_name != " " and unit_name not in self.units_to_buy:
                 return [3, 28+i, 0]
 
-        # Try macro item equipping if items exist on bench and board has units
-        item_move = self._generate_item_equipping_action(obs)
-        if item_move is not None:
-            return item_move
+        turns_left = extract_field_from_observation(obs, 'turns_for_combat')
+        if turns_left is not None:
+            if not hasattr(self, '_last_turns_left') or turns_left > self._last_turns_left:
+                self._moved_this_turn = False
+                self._itemed_this_turn = False
+            self._last_turns_left = turns_left
 
-        # Try tactical board positioning if bench has units or board has open capacity
-        has_bench_units = any(u and u != " " for u in bench)
-        if has_bench_units or len(board) < int(level):
-            tactical_move = self._generate_tactical_positioning_action(obs)
-            if tactical_move is not None:
-                return tactical_move
+        # Try macro item equipping if items exist on bench and board has units (at most once per turn)
+        if not getattr(self, '_itemed_this_turn', False):
+            item_move = self._generate_item_equipping_action(obs)
+            if item_move is not None:
+                self._itemed_this_turn = True
+                return item_move
+
+        # Try tactical board positioning if bench has units or board has open capacity (at most once per turn)
+        if not getattr(self, '_moved_this_turn', False):
+            has_bench_units = any(u and u != " " for u in bench)
+            if has_bench_units or len(board) < int(level):
+                tactical_move = self._generate_tactical_positioning_action(obs)
+                if tactical_move is not None:
+                    self._moved_this_turn = True
+                    return tactical_move
                 
         return [0, 0, 0]  # Default: do nothing
 
