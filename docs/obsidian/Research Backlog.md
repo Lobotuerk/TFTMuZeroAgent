@@ -84,6 +84,16 @@ This backlog outlines the prioritized algorithmic and architectural intervention
   - Implemented non-strict state dict loading with graceful fallback in `MuZeroAgent.load_weights_from_state_dict()` to seamlessly load legacy checkpoints into the new autoregressive heads.
 - **Verification Metric**: Agent immediately learned productive purchasing behavior (actively selecting `[2, 0, 0]` buy actions instead of degenerate empty-slot sell actions); loss steadily decreased from 228.70 $\to$ 139.91 in 5 minutes; all 210 unit and integration tests passing.
 
+### TASK-90: Root Cause of Host WSL Terminal Crash: Ephemeral Agent Accumulation Purged
+- **Status**: `completed`
+- **Component**: `Models/agent_manager.py`
+- **Resolution**:
+  - Investigated the kernel logs (`dmesg`) following the abrupt terminal shutdown. Discovered that Windows Hyper-V terminated the entire WSL virtual machine due to host memory exhaustion when Python consumed 30GB of RAM plus all 8GB of swap.
+  - Identified the primary memory leak: `create_fresh_game_lobby()` instantiated 6 new `MetaArchetypeAgent` bots per game and registered them in `self.agents` and `self.batch_processor.agent_instances`. Over 32,871 completed games, `clear_game_lobby()` only deleted the string player ID mapping without removing the agent instances or their internal ReplayBuffers, retaining **over 197,000 Python agent instances in memory**.
+  - Updated `EnhancedAgentManager.clear_game_lobby()` to pop and garbage-collect all ephemeral non-model agent instances, their queues, and task locks when each match concludes.
+  - Verified that `self.agents` remains constant at ~2–3 instances indefinitely.
+- **Verification Metric**: Measured live throughput of 18.8 g/m and 6.2ms action latency with stable 1.5GB RAM footprint; all 244 unit and integration tests passing.
+
 ### TASK-89: Memory Leak Mitigation: Unbounded Diagnostic Metric Lists Capped
 - **Status**: `completed`
 - **Component**: `main.py`, `Models/agent_manager.py`
